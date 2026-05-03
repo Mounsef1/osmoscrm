@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Messages WhatsApp — CRM Osmosis</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="data.js"></script>
+  <script src="store.js"></script>
+  <script src="sidebar.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 antialiased">
+
+<div class="flex h-screen overflow-hidden">
+  <div id="sidebar-container"></div>
+
+  <!-- Main content -->
+  <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
+
+    <!-- Top bar -->
+    <header class="h-16 shrink-0 bg-white border-b border-gray-200 flex items-center gap-4 px-4 lg:px-6">
+      <button id="hamburger-btn" class="lg:hidden text-gray-500 hover:text-gray-700">
+        <i data-lucide="menu" class="h-5 w-5"></i>
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#25d366]">
+          <i data-lucide="message-circle" class="h-4 w-4 text-white"></i>
+        </div>
+        <h1 class="text-lg font-semibold text-gray-900">Messages WhatsApp</h1>
+      </div>
+      <div class="ml-auto flex items-center gap-3">
+        <span class="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-medium text-emerald-700">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          +212 6XX XX XX XX · Connecté
+        </span>
+        <button onclick="openNewMsgModal()"
+          class="flex items-center gap-2 rounded-lg bg-[#25d366] px-3 py-2 text-sm font-medium text-white hover:bg-[#1ebe5a] transition-colors">
+          <i data-lucide="edit-3" class="h-4 w-4"></i>
+          <span class="hidden sm:inline">Nouveau message</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Split view -->
+    <div class="flex flex-1 min-h-0 overflow-hidden">
+
+      <!-- LEFT: Conversation list -->
+      <div class="w-full lg:w-[340px] xl:w-[380px] shrink-0 flex flex-col border-r border-gray-200 bg-white overflow-hidden" id="conv-list-panel">
+
+        <!-- Search -->
+        <div class="p-3 border-b border-gray-100">
+          <div class="relative">
+            <i data-lucide="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none"></i>
+            <input id="conv-search" type="text" placeholder="Rechercher une conversation…" oninput="renderConvList()"
+              class="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-200 bg-gray-50" />
+          </div>
+        </div>
+
+        <!-- Filter tabs -->
+        <div class="flex border-b border-gray-100">
+          <button onclick="setConvFilter('all')" id="tab-all"
+            class="conv-tab flex-1 py-2 text-xs font-medium border-b-2 border-[#25d366] text-[#25d366] transition-colors">
+            Toutes
+          </button>
+          <button onclick="setConvFilter('unread')" id="tab-unread"
+            class="conv-tab flex-1 py-2 text-xs font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700 transition-colors">
+            Non lues
+          </button>
+          <button onclick="setConvFilter('sent')" id="tab-sent"
+            class="conv-tab flex-1 py-2 text-xs font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700 transition-colors">
+            Envoyés
+          </button>
+          <button onclick="setConvFilter('rdv')" id="tab-rdv"
+            class="conv-tab flex-1 py-2 text-xs font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700 transition-colors">
+            RDV
+          </button>
+        </div>
+
+        <!-- Conversation list -->
+        <div id="conv-list" class="flex-1 overflow-y-auto divide-y divide-gray-50"></div>
+      </div>
+
+      <!-- RIGHT: Conversation thread -->
+      <div class="hidden lg:flex flex-1 flex-col overflow-hidden bg-[#f0f2f5]" id="thread-panel">
+
+        <!-- Empty state -->
+        <div id="thread-empty" class="flex flex-1 flex-col items-center justify-center gap-4 text-gray-400">
+          <div class="flex h-20 w-20 items-center justify-center rounded-full bg-gray-100">
+            <i data-lucide="message-circle" class="h-10 w-10 text-gray-300"></i>
+          </div>
+          <div class="text-center">
+            <p class="text-sm font-medium text-gray-500">Sélectionnez une conversation</p>
+            <p class="text-xs text-gray-400 mt-1">Vos messages WhatsApp apparaissent ici</p>
+          </div>
+        </div>
+
+        <!-- Thread content -->
+        <div id="thread-content" class="hidden flex-1 flex-col overflow-hidden">
+          <!-- Thread header -->
+          <div id="thread-header" class="flex items-center gap-3 bg-white border-b border-gray-200 px-4 py-3 shrink-0">
+          </div>
+          <!-- Messages -->
+          <div id="thread-messages" class="flex-1 overflow-y-auto p-4 space-y-2"></div>
+          <!-- Input -->
+          <div id="thread-input" class="bg-white border-t border-gray-200 p-3 shrink-0">
+            <div class="flex items-end gap-2">
+              <button class="text-gray-400 hover:text-gray-600 p-1.5">
+                <i data-lucide="smile" class="h-5 w-5"></i>
+              </button>
+              <button class="text-gray-400 hover:text-gray-600 p-1.5">
+                <i data-lucide="paperclip" class="h-5 w-5"></i>
+              </button>
+              <div class="flex-1 relative">
+                <textarea id="msg-input" rows="1" placeholder="Écrivez un message…"
+                  class="w-full resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-200 max-h-32"
+                  onkeydown="handleMsgKey(event)" oninput="autoResize(this)"></textarea>
+              </div>
+              <button onclick="sendMsg()"
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white hover:bg-[#1ebe5a] transition-colors">
+                <i data-lucide="send" class="h-4 w-4"></i>
+              </button>
+            </div>
+            <!-- Template quick-send -->
+            <div id="template-chips" class="mt-2 flex gap-1.5 flex-wrap"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- NEW MESSAGE MODAL -->
+<div id="new-msg-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-900">Nouveau message</h3>
+      <button onclick="closeModal('new-msg-modal')" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Destinataire</label>
+        <select id="new-msg-customer" onchange="onNewMsgCustomerChange()"
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-200">
+          <option value="">— Sélectionner un client —</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Template (optionnel)</label>
+        <select id="new-msg-template" onchange="onNewMsgTemplateChange()"
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-200">
+          <option value="">— Message libre —</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Message</label>
+        <textarea id="new-msg-body" rows="4" placeholder="Votre message…"
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-200 resize-none"></textarea>
+      </div>
+      <div id="new-msg-preview-box" class="hidden">
+        <label class="block text-xs font-medium text-gray-700 mb-1">Aperçu</label>
+        <div class="bg-[#d9fdd3] rounded-xl p-3 text-sm text-gray-800 whitespace-pre-wrap leading-relaxed border border-green-200" id="new-msg-preview"></div>
+      </div>
+    </div>
+    <div class="flex justify-end gap-3 px-5 py-4 border-t border-gray-100">
+      <button onclick="closeModal('new-msg-modal')" class="px-4 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">Annuler</button>
+      <button onclick="confirmNewMsg()" class="flex items-center gap-2 px-4 py-2 text-sm rounded-lg bg-[#25d366] text-white font-medium hover:bg-[#1ebe5a]">
+        <i data-lucide="send" class="h-3.5 w-3.5"></i>Envoyer
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MOBILE THREAD MODAL -->
+<div id="mobile-thread-modal" class="fixed inset-0 z-40 hidden flex-col bg-[#f0f2f5] overflow-hidden">
+  <div id="mobile-thread-header" class="bg-white border-b border-gray-200 flex items-center gap-3 px-4 py-3 shrink-0">
+    <button onclick="closeMobileThread()" class="text-gray-500 hover:text-gray-700">
+      <i data-lucide="arrow-left" class="h-5 w-5"></i>
+    </button>
+    <div id="mobile-thread-header-content" class="flex-1"></div>
+  </div>
+  <div id="mobile-thread-messages" class="flex-1 overflow-y-auto p-4 space-y-2"></div>
+  <div class="bg-white border-t border-gray-200 p-3 shrink-0">
+    <div class="flex items-end gap-2">
+      <textarea id="mobile-msg-input" rows="1" placeholder="Écrivez un message…"
+        class="flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-200"
+        onkeydown="handleMobileMsgKey(event)" oninput="autoResize(this)"></textarea>
+      <button onclick="sendMobileMsg()"
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white hover:bg-[#1ebe5a]">
+        <i data-lucide="send" class="h-4 w-4"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Data ───────────────────────────────────────────────────────────────────
+
+// Extra mock conversations to populate the inbox beyond data.js messages
+const EXTRA_CONVS = [
+  { customerId: 3,  messages: [
+    { from: 'system',   date: '2026-04-11T10:00:00', type: 'maintenance_reminder',
+      text: 'Bonjour *Hassan Chraibi* 👋\n\nVotre filtre sous-évier CLEARFLOW F3 nécessite un changement de cartouche.\n\nSouhaitez-vous prendre rendez-vous ?' },
+    { from: 'customer', date: '2026-04-11T10:45:00', type: 'button_response', action: 'not_sure',
+      text: '❓ Je ne suis pas sûr(e) d\'être disponible' }
+  ]},
+  { customerId: 5, messages: [
+    { from: 'system',   date: '2026-04-09T09:30:00', type: 'rdv_confirmation',
+      text: 'Bonjour *Youssef Filali*,\n\nVotre rendez-vous est confirmé pour le :\n📅 *Vendredi 17/04/2026 à 08h00*\n👷 Technicien : *Youssef Amrani*\n\nPouvez-vous confirmer votre disponibilité ?' },
+    { from: 'customer', date: '2026-04-09T11:00:00', type: 'button_response', action: 'confirm',
+      text: '✅ Je confirme' }
+  ]},
+  { customerId: 7, messages: [
+    { from: 'system',   date: '2026-04-05T09:00:00', type: 'maintenance_reminder',
+      text: 'Bonjour *Omar Haddad* 👋\n\nVotre filtre sous-évier CLEARFLOW F3 dépasse les 180 jours recommandés.\n\nSouhaitez-vous prendre rendez-vous ?' }
+  ]},
+  { customerId: 11, messages: [
+    { from: 'system',   date: '2026-04-12T09:00:00', type: 'maintenance_reminder',
+      text: 'Bonjour *Rachid Laroui* 👋\n\nVotre filtre sous-évier CLEARFLOW F4 a besoin d\'un changement de cartouche.\n\nSouhaitez-vous prendre rendez-vous ?' }
+  ]},
+  { customerId: 13, messages: [
+    { from: 'system',   date: '2026-04-12T09:00:00', type: 'maintenance_reminder',
+      text: 'Bonjour *Brahim Naciri* 👋\n\nVotre osmoseur AQUA-PRO 750 dépasse les 120 jours recommandés sans entretien.\n\nSouhaitez-vous prendre rendez-vous ?' },
+    { from: 'customer', date: '2026-04-12T09:10:00', type: 'button_response', action: 'rdv',
+      text: '📅 Je veux prendre rendez-vous' }
+  ]}
+];
+
+// In-memory sent messages (per session)
+let SESSION_MSGS = {};
+
+// ── Build unified thread list ──────────────────────────────────────────────
+function buildThreads() {
+  const threads = {};
+
+  // From DATA.messages
+  DATA.messages.forEach(m => {
+    if (!threads[m.customerId]) threads[m.customerId] = [];
+    threads[m.customerId].push({ ...m, _source: 'data' });
+  });
+
+  // From EXTRA_CONVS
+  EXTRA_CONVS.forEach(conv => {
+    if (!threads[conv.customerId]) threads[conv.customerId] = [];
+    conv.messages.forEach(m => threads[conv.customerId].push({ ...m, customerId: conv.customerId, _source: 'extra' }));
+  });
+
+  // From SESSION_MSGS
+  Object.keys(SESSION_MSGS).forEach(cid => {
+    const n = parseInt(cid);
+    if (!threads[n]) threads[n] = [];
+    SESSION_MSGS[cid].forEach(m => threads[n].push({ ...m, customerId: n, _source: 'session' }));
+  });
+
+  // Sort each thread by date
+  Object.keys(threads).forEach(cid => {
+    threads[cid].sort((a, b) => new Date(a.date) - new Date(b.date));
+  });
+
+  return threads;
+}
+
+function getLastMsg(msgs) {
+  return msgs[msgs.length - 1];
+}
+
+function getUnreadCount(msgs) {
+  return msgs.filter(m => m.from === 'customer').length;
+}
+
+// ── State ──────────────────────────────────────────────────────────────────
+let convFilter = 'all';
+let selectedCustomerId = null;
+
+function setConvFilter(f) {
+  convFilter = f;
+  document.querySelectorAll('.conv-tab').forEach(btn => {
+    btn.classList.remove('border-[#25d366]','text-[#25d366]');
+    btn.classList.add('border-transparent','text-gray-500');
+  });
+  const active = document.getElementById(`tab-${f}`);
+  if (active) {
+    active.classList.remove('border-transparent','text-gray-500');
+    active.classList.add('border-[#25d366]','text-[#25d366]');
+  }
+  renderConvList();
+}
+
+// ── Render conversation list ───────────────────────────────────────────────
+function renderConvList() {
+  const threads = buildThreads();
+  const search = document.getElementById('conv-search')?.value.toLowerCase() || '';
+
+  let items = Object.entries(threads).map(([cid, msgs]) => {
+    const customer = getCustomer(parseInt(cid));
+    const last = getLastMsg(msgs);
+    const hasCustomerReply = msgs.some(m => m.from === 'customer');
+    return { cid: parseInt(cid), customer, msgs, last, hasCustomerReply };
+  });
+
+  // Filter
+  if (convFilter === 'unread') items = items.filter(i => i.hasCustomerReply);
+  if (convFilter === 'sent')   items = items.filter(i => i.msgs.some(m => m.from === 'system'));
+  if (convFilter === 'rdv')    items = items.filter(i => i.msgs.some(m => m.action === 'rdv' || m.action === 'confirm'));
+
+  // Search
+  if (search) items = items.filter(i => i.customer?.name.toLowerCase().includes(search) || i.last?.text.toLowerCase().includes(search));
+
+  // Sort by last message date desc
+  items.sort((a, b) => new Date(b.last.date) - new Date(a.last.date));
+
+  const container = document.getElementById('conv-list');
+
+  if (!items.length) {
+    container.innerHTML = `<div class="flex flex-col items-center justify-center py-16 text-gray-400 gap-2">
+      <i data-lucide="message-circle" class="h-8 w-8 text-gray-200"></i>
+      <p class="text-sm">Aucune conversation</p>
+    </div>`;
+    lucide.createIcons({ nodes: [container] });
+    return;
+  }
+
+  container.innerHTML = items.map(({ cid, customer, msgs, last, hasCustomerReply }) => {
+    const isSelected = cid === selectedCustomerId;
+    const name = customer?.name || 'Inconnu';
+    const lastText = last.text.split('\n')[0].replace(/\*/g,'').slice(0, 60);
+    const lastDate = formatConvDate(last.date);
+    const isIncoming = last.from === 'customer';
+
+    let statusIcon = '';
+    if (!isIncoming) {
+      statusIcon = `<svg class="inline h-3 w-3 text-sky-500 ml-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/><polyline points="20 6 15 17 10 12"/></svg>`;
+    }
+
+    let badge = '';
+    if (last.action === 'rdv') badge = `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-orange-100 text-orange-600">HOT</span>`;
+    else if (last.action === 'confirm') badge = `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-600">CONF.</span>`;
+    else if (last.action === 'not_sure') badge = `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-600">?</span>`;
+
+    return `
+    <div onclick="selectConv(${cid})" data-cid="${cid}"
+      class="conv-item flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors hover:bg-green-50
+        ${isSelected ? 'bg-green-50 border-l-4 border-l-[#25d366]' : 'border-l-4 border-l-transparent'}">
+      <div class="relative shrink-0">
+        <div class="flex h-11 w-11 items-center justify-center rounded-full bg-gray-200 text-gray-600 font-semibold text-sm">
+          ${initials(name)}
+        </div>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-semibold text-gray-900 truncate">${name}</span>
+          <span class="text-[10px] text-gray-400 shrink-0 ml-2">${lastDate}</span>
+        </div>
+        <div class="flex items-center gap-1 mt-0.5">
+          <span class="text-xs text-gray-500 truncate flex-1">${statusIcon}${lastText}${badge}</span>
+          ${hasCustomerReply && !isSelected ? `<span class="shrink-0 flex h-4 w-4 items-center justify-center rounded-full bg-[#25d366] text-white text-[9px] font-bold">${msgs.filter(m => m.from === 'customer').length}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  lucide.createIcons({ nodes: [container] });
+}
+
+function formatConvDate(dateStr) {
+  const d = new Date(dateStr);
+  const today = new Date('2026-04-14');
+  const diff = Math.floor((today - d) / 86400000);
+  if (diff === 0) return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  if (diff === 1) return 'hier';
+  if (diff < 7)  return ['dim','lun','mar','mer','jeu','ven','sam'][d.getDay()];
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`;
+}
+
+// ── Select conversation & render thread ───────────────────────────────────
+function selectConv(cid) {
+  selectedCustomerId = cid;
+
+  // Highlight
+  document.querySelectorAll('.conv-item').forEach(el => {
+    const isThis = parseInt(el.dataset.cid) === cid;
+    el.classList.toggle('bg-green-50', isThis);
+    el.classList.toggle('border-l-[#25d366]', isThis);
+    el.classList.toggle('border-l-transparent', !isThis);
+  });
+
+  const isMobile = window.innerWidth < 1024;
+  if (isMobile) {
+    openMobileThread(cid);
+  } else {
+    renderThread(cid, 'thread-header', 'thread-messages', 'template-chips');
+    document.getElementById('thread-empty').classList.add('hidden');
+    const tc = document.getElementById('thread-content');
+    tc.classList.remove('hidden');
+    tc.classList.add('flex');
+  }
+}
+
+function renderThread(cid, headerId, msgsId, chipsId) {
+  const threads = buildThreads();
+  const msgs = threads[cid] || [];
+  const customer = getCustomer(cid);
+  const name = customer?.name || 'Inconnu';
+
+  // Header
+  const headerEl = document.getElementById(headerId);
+  if (headerEl) {
+    headerEl.innerHTML = `
+      <div class="flex h-10 w-10 items-center justify-center rounded-full bg-gray-200 text-gray-700 font-bold shrink-0">
+        ${initials(name)}
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="font-semibold text-gray-900 text-sm">${name}</div>
+        <div class="text-xs text-gray-500">${customer?.phone || '—'} · ${customer?.city || '—'}</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="customer.html" title="Fiche client" class="text-gray-400 hover:text-gray-700 p-1.5">
+          <i data-lucide="user" class="h-4 w-4"></i>
+        </a>
+        <a href="tel:${(customer?.phone || '').replace(/\s/g,'')}" title="Appeler" class="text-gray-400 hover:text-gray-700 p-1.5">
+          <i data-lucide="phone" class="h-4 w-4"></i>
+        </a>
+        <a href="planning.html" title="Planifier RDV" class="text-gray-400 hover:text-gray-700 p-1.5">
+          <i data-lucide="calendar-plus" class="h-4 w-4"></i>
+        </a>
+      </div>`;
+  }
+
+  // Messages
+  const msgsEl = document.getElementById(msgsId);
+  if (msgsEl) {
+    msgsEl.innerHTML = msgs.map(m => buildMsgBubble(m)).join('');
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
+
+  // Template chips
+  const chipsEl = document.getElementById(chipsId);
+  if (chipsEl) {
+    const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]').slice(0, 4);
+    chipsEl.innerHTML = templates.map(t => `
+      <button onclick="useTemplate(${JSON.stringify(t.body).replace(/'/g,"\\'")})"
+        class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-gray-100 text-gray-600 hover:bg-green-100 hover:text-green-700 border border-gray-200 hover:border-green-200 transition-colors">
+        ${t.name}
+      </button>`).join('');
+  }
+
+  lucide.createIcons({ nodes: [document.getElementById(headerId), msgsEl].filter(Boolean) });
+}
+
+function buildMsgBubble(m) {
+  const isOut = m.from === 'system';
+  const time = formatConvDate(m.date);
+  const text = (m.text || '').replace(/\*([^*]+)\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+
+  let actionBadge = '';
+  if (m.action === 'rdv')       actionBadge = `<div class="mt-2 rounded-lg bg-green-600 text-white text-[11px] text-center py-1.5 font-medium px-3">📅 Je veux prendre rendez-vous</div>`;
+  else if (m.action === 'confirm')  actionBadge = `<div class="mt-2 rounded-lg bg-emerald-600 text-white text-[11px] text-center py-1.5 font-medium px-3">✅ Je confirme</div>`;
+  else if (m.action === 'not_sure') actionBadge = `<div class="mt-2 rounded-lg bg-amber-500 text-white text-[11px] text-center py-1.5 font-medium px-3">❓ Pas sûr(e) d'être disponible</div>`;
+  else if (m.action === 'done')     actionBadge = `<div class="mt-2 rounded-lg bg-gray-500 text-white text-[11px] text-center py-1.5 font-medium px-3">✔️ Déjà fait / Pas besoin</div>`;
+
+  const typeTag = msgTypeTag(m.type);
+
+  return `
+  <div class="flex ${isOut ? 'justify-end' : 'justify-start'}">
+    <div class="max-w-[72%] min-w-[80px]">
+      ${typeTag ? `<div class="text-[10px] text-gray-400 mb-1 ${isOut ? 'text-right' : 'text-left'}">${typeTag}</div>` : ''}
+      <div class="rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm
+        ${isOut ? 'bg-[#d9fdd3] text-gray-800 rounded-tr-sm' : 'bg-white text-gray-800 border border-gray-100 rounded-tl-sm'}">
+        <div class="whitespace-pre-wrap">${text}</div>
+        ${actionBadge}
+        <div class="text-right text-[10px] text-gray-400 mt-1">
+          ${time}
+          ${isOut ? `<svg class="inline h-3 w-3 text-sky-500 ml-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/><polyline points="20 6 15 17 10 12"/></svg>` : ''}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function msgTypeTag(type) {
+  const map = {
+    maintenance_reminder: '🔔 Rappel entretien',
+    rdv_confirmation:     '📅 Confirmation RDV',
+    relance:              '📣 Relance',
+    auto_reply:           '🤖 Réponse auto'
+  };
+  return map[type] || '';
+}
+
+function initials(name) {
+  return name.split(' ').slice(0,2).map(w => w[0]).join('').toUpperCase();
+}
+
+// ── Send message in thread ─────────────────────────────────────────────────
+function sendMsg() {
+  const input = document.getElementById('msg-input');
+  const text = input?.value.trim();
+  if (!text || !selectedCustomerId) return;
+  pushSessionMsg(selectedCustomerId, text);
+  input.value = '';
+  input.style.height = '';
+  refreshThread(selectedCustomerId);
+  showToast('Message envoyé', 'success');
+}
+
+function handleMsgKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
+}
+
+function useTemplate(body) {
+  const input = document.getElementById('msg-input');
+  if (input) { input.value = body; input.focus(); }
+}
+
+function pushSessionMsg(cid, text) {
+  if (!SESSION_MSGS[cid]) SESSION_MSGS[cid] = [];
+  SESSION_MSGS[cid].push({
+    from: 'system',
+    date: new Date().toISOString(),
+    type: 'manual',
+    text
+  });
+}
+
+function refreshThread(cid) {
+  renderConvList();
+  if (window.innerWidth >= 1024) {
+    renderThread(cid, 'thread-header', 'thread-messages', 'template-chips');
+  } else {
+    renderThread(cid, 'mobile-thread-header-content', 'mobile-thread-messages', null);
+  }
+}
+
+// ── Mobile thread ──────────────────────────────────────────────────────────
+function openMobileThread(cid) {
+  const customer = getCustomer(cid);
+  const headerContent = document.getElementById('mobile-thread-header-content');
+  if (headerContent && customer) {
+    headerContent.innerHTML = `
+      <div class="flex items-center gap-2">
+        <div class="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-gray-700 font-bold text-xs">${initials(customer.name)}</div>
+        <div>
+          <div class="font-semibold text-sm text-gray-900">${customer.name}</div>
+          <div class="text-[11px] text-gray-500">${customer.phone}</div>
+        </div>
+      </div>`;
+  }
+  renderThread(cid, null, 'mobile-thread-messages', null);
+  const modal = document.getElementById('mobile-thread-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  lucide.createIcons({ nodes: [modal] });
+  const msgs = document.getElementById('mobile-thread-messages');
+  if (msgs) msgs.scrollTop = msgs.scrollHeight;
+}
+
+function closeMobileThread() {
+  const modal = document.getElementById('mobile-thread-modal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+function sendMobileMsg() {
+  const input = document.getElementById('mobile-msg-input');
+  const text = input?.value.trim();
+  if (!text || !selectedCustomerId) return;
+  pushSessionMsg(selectedCustomerId, text);
+  input.value = '';
+  refreshThread(selectedCustomerId);
+  showToast('Message envoyé', 'success');
+}
+
+function handleMobileMsgKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMobileMsg(); }
+}
+
+// ── New message modal ──────────────────────────────────────────────────────
+function openNewMsgModal() {
+  const sel = document.getElementById('new-msg-customer');
+  sel.innerHTML = '<option value="">— Sélectionner un client —</option>' +
+    DATA.customers.map(c => `<option value="${c.id}">${c.name} · ${c.phone}</option>`).join('');
+
+  const tplSel = document.getElementById('new-msg-template');
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]');
+  tplSel.innerHTML = '<option value="">— Message libre —</option>' +
+    templates.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+
+  document.getElementById('new-msg-preview-box').classList.add('hidden');
+  document.getElementById('new-msg-body').value = '';
+
+  const m = document.getElementById('new-msg-modal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+  lucide.createIcons();
+}
+
+function onNewMsgCustomerChange() {
+  onNewMsgTemplateChange();
+}
+
+function onNewMsgTemplateChange() {
+  const tplId = document.getElementById('new-msg-template').value;
+  const custId = parseInt(document.getElementById('new-msg-customer').value);
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]');
+  const tpl = templates.find(t => t.id === tplId);
+
+  if (!tpl) {
+    document.getElementById('new-msg-preview-box').classList.add('hidden');
+    document.getElementById('new-msg-body').value = '';
+    return;
+  }
+
+  const cust = custId ? getCustomer(custId) : null;
+  let text = tpl.body
+    .replace(/{{Nom}}/g, cust?.name || '(Nom)')
+    .replace(/{{Date}}/g, '15/04/2026')
+    .replace(/{{Heure}}/g, '10:00')
+    .replace(/{{Prestation}}/g, 'Changement de filtre')
+    .replace(/{{Agent}}/g, 'Youssef Amrani')
+    .replace(/{{Machine}}/g, 'AQUA-PRO 500');
+
+  document.getElementById('new-msg-body').value = text;
+  document.getElementById('new-msg-preview').textContent = text;
+  document.getElementById('new-msg-preview-box').classList.remove('hidden');
+}
+
+function confirmNewMsg() {
+  const custId = parseInt(document.getElementById('new-msg-customer').value);
+  const body = document.getElementById('new-msg-body').value.trim();
+  if (!custId) { showToast('Sélectionnez un destinataire', 'error'); return; }
+  if (!body)   { showToast('Le message est vide', 'error'); return; }
+
+  pushSessionMsg(custId, body);
+  closeModal('new-msg-modal');
+  selectedCustomerId = custId;
+  renderConvList();
+  if (window.innerWidth >= 1024) {
+    renderThread(custId, 'thread-header', 'thread-messages', 'template-chips');
+    document.getElementById('thread-empty').classList.add('hidden');
+    const tc = document.getElementById('thread-content');
+    tc.classList.remove('hidden');
+    tc.classList.add('flex');
+  }
+  showToast('Message envoyé', 'success');
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function closeModal(id) {
+  const m = document.getElementById(id);
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 128) + 'px';
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  initSidebar('whatsapp');
+  renderConvList();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planning — BusinessName CRM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: { primary: { 50:'#f0f9ff', 100:'#e0f2fe', 500:'#0ea5e9', 600:'#0284c7', 700:'#0369a1' } } } }
+    }
+  </script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-gray-50">
+<div class="flex h-screen overflow-hidden">
+  <div id="sidebar-container"></div>
+
+  <div class="flex flex-1 flex-col overflow-hidden">
+
+    <!-- Top bar -->
+    <header class="flex h-16 shrink-0 items-center gap-4 border-b border-gray-200 bg-white px-6">
+      <button id="hamburger-btn" class="lg:hidden text-gray-500"><i data-lucide="menu" class="h-5 w-5"></i></button>
+      <div class="flex items-center gap-3">
+        <h1 class="text-lg font-semibold text-gray-900">Planning</h1>
+        <!-- Week nav -->
+        <div class="flex items-center gap-1 rounded-lg border border-gray-200 bg-white overflow-hidden">
+          <button onclick="shiftWeek(-1)" class="flex items-center px-3 py-2 text-gray-500 hover:bg-gray-50 border-r border-gray-200">
+            <i data-lucide="chevron-left" class="h-4 w-4"></i>
+          </button>
+          <span id="week-label" class="px-4 text-sm font-medium text-gray-700 min-w-[170px] text-center"></span>
+          <button onclick="shiftWeek(1)" class="flex items-center px-3 py-2 text-gray-500 hover:bg-gray-50 border-l border-gray-200">
+            <i data-lucide="chevron-right" class="h-4 w-4"></i>
+          </button>
+        </div>
+        <button onclick="goToday()" class="px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg border border-gray-200">Aujourd'hui</button>
+      </div>
+
+      <!-- Filters -->
+      <div class="ml-4 hidden md:flex items-center gap-2" id="status-filters">
+        <span class="text-xs text-gray-400 font-medium">Statut :</span>
+      </div>
+
+      <div class="ml-auto flex items-center gap-3">
+        <!-- Technician filter -->
+        <select id="tech-filter" onchange="renderCalendar()"
+          class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-sky-500/20">
+          <option value="all">Tous les techniciens</option>
+        </select>
+        <button onclick="openModal()"
+          class="flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600 shadow-sm transition-colors">
+          <i data-lucide="plus" class="h-4 w-4"></i>
+          Nouveau RDV
+        </button>
+      </div>
+    </header>
+
+    <!-- Calendar -->
+    <main class="flex-1 overflow-auto">
+      <div id="calendar-wrap" class="min-w-[700px]"></div>
+    </main>
+  </div>
+</div>
+
+<!-- ── New Appointment Modal ─────────────────────────────────────────────── -->
+<div id="modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="modal-backdrop absolute inset-0" onclick="closeModal()"></div>
+  <div class="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+    <!-- Modal header -->
+    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4">
+      <h2 class="text-base font-semibold text-gray-900">Nouveau rendez-vous</h2>
+      <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <!-- Modal body -->
+    <div class="p-6 space-y-4">
+
+      <!-- Customer -->
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1.5">Client *</label>
+        <div class="relative">
+          <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"></i>
+          <input id="modal-customer-input" type="text" placeholder="Rechercher un client…"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition"
+            oninput="filterCustomers(this.value)" onfocus="showDropdown()" onblur="hideDropdown()">
+        </div>
+        <div id="customer-dropdown"
+          class="hidden mt-1 max-h-44 overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg z-10 relative">
+        </div>
+        <input type="hidden" id="modal-customer-id">
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <!-- Technician -->
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1.5">Technicien *</label>
+          <select id="modal-tech"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition">
+          </select>
+        </div>
+        <!-- Type -->
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1.5">Type de visite *</label>
+          <select id="modal-type"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition">
+            <option>Maintenance</option>
+            <option>Installation</option>
+            <option>Réparation</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <!-- Date -->
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1.5">Date *</label>
+          <input id="modal-date" type="date"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition">
+        </div>
+        <!-- Time -->
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1.5">Créneau *</label>
+          <select id="modal-time"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition">
+            <option>08:00</option><option>09:00</option><option>10:00</option>
+            <option>11:00</option><option>12:00</option><option>13:00</option>
+            <option>14:00</option><option>15:00</option><option>16:00</option>
+            <option>17:00</option><option>18:00</option><option>19:00</option>
+            <option>20:00</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1.5">Notes</label>
+        <textarea id="modal-notes" rows="3" placeholder="Instructions particulières, matériel à prévoir…"
+          class="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white transition"></textarea>
+      </div>
+
+      <!-- WhatsApp toggle -->
+      <div class="flex items-center gap-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3">
+        <i data-lucide="message-circle" class="h-4 w-4 text-emerald-600 shrink-0"></i>
+        <span class="text-sm text-emerald-700 flex-1">Envoyer une confirmation WhatsApp au client</span>
+        <label class="relative inline-flex items-center cursor-pointer">
+          <input id="modal-whatsapp" type="checkbox" checked class="sr-only peer">
+          <div class="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-emerald-500 transition-colors"></div>
+          <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
+        </label>
+      </div>
+    </div>
+    <!-- Modal footer -->
+    <div class="flex items-center justify-end gap-3 border-t border-gray-100 px-6 py-4">
+      <button onclick="closeModal()" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+        Annuler
+      </button>
+      <button onclick="saveAppointment()"
+        class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-sm font-medium text-white hover:bg-sky-600 shadow-sm transition-colors">
+        <i data-lucide="save" class="h-4 w-4"></i>
+        Enregistrer et envoyer WhatsApp
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Appointment detail popup -->
+<div id="appt-popup" class="hidden fixed z-50 w-72 rounded-xl bg-white shadow-2xl border border-gray-100 p-4 text-sm">
+  <div id="appt-popup-content"></div>
+  <button onclick="document.getElementById('appt-popup').classList.add('hidden')"
+    class="absolute top-2 right-2 text-gray-400 hover:text-gray-600">
+    <i data-lucide="x" class="h-4 w-4"></i>
+  </button>
+</div>
+
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="sidebar.js"></script>
+<script>
+initSidebar('planning');
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentWeekStart = new Date('2026-04-13'); // lundi
+let activeStatuses = new Set(['Confirmé','Non confirmé','Annulé','À reprogrammer']);
+let activeTechFilter = 'all';
+
+const SLOTS = ['08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00'];
+const DAYS  = ['Lun','Mar','Mer','Jeu','Ven'];
+const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+
+const techBg   = { 1:'bg-blue-400',   2:'bg-violet-400', 3:'bg-emerald-400', 4:'bg-amber-400'   };
+const techLight= { 1:'bg-blue-50',    2:'bg-violet-50',  3:'bg-emerald-50',  4:'bg-amber-50'    };
+const techBorder={1:'border-blue-200',2:'border-violet-200',3:'border-emerald-200',4:'border-amber-200'};
+const techHead = { 1:'bg-blue-500',   2:'bg-violet-500', 3:'bg-emerald-500', 4:'bg-amber-500'   };
+const techText = { 1:'text-blue-700', 2:'text-violet-700',3:'text-emerald-700',4:'text-amber-700'};
+
+// Populate technician filter
+const sel = document.getElementById('tech-filter');
+DATA.technicians.forEach(t => {
+  const opt = document.createElement('option');
+  opt.value = t.id;
+  opt.textContent = t.name;
+  sel.appendChild(opt);
+});
+sel.addEventListener('change', () => { activeTechFilter = sel.value; renderCalendar(); });
+
+// Status filter pills
+const statusPills = ['Confirmé','Non confirmé','Annulé','À reprogrammer'];
+const pillColors = {
+  'Confirmé':       'bg-emerald-100 text-emerald-700 border-emerald-300',
+  'Non confirmé':   'bg-amber-100 text-amber-700 border-amber-300',
+  'Annulé':         'bg-red-100 text-red-700 border-red-300',
+  'À reprogrammer': 'bg-sky-100 text-sky-700 border-sky-300'
+};
+document.getElementById('status-filters').innerHTML += statusPills.map(s => `
+  <button onclick="toggleStatus('${s}')" data-status="${s}"
+    class="status-pill flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all ${pillColors[s]}">
+    <span class="h-1.5 w-1.5 rounded-full ${statusDot(s)}"></span>${s}
+  </button>`).join('');
+
+function toggleStatus(s) {
+  if (activeStatuses.has(s)) { if (activeStatuses.size > 1) activeStatuses.delete(s); }
+  else activeStatuses.add(s);
+  document.querySelectorAll('.status-pill').forEach(btn => {
+    const active = activeStatuses.has(btn.dataset.status);
+    btn.style.opacity = active ? '1' : '0.4';
+  });
+  renderCalendar();
+}
+
+// ── Week helpers ──────────────────────────────────────────────────────────────
+function weekDates(startDate) {
+  return Array.from({length:5}, (_,i) => {
+    const d = new Date(startDate);
+    d.setDate(d.getDate() + i);
+    return d;
+  });
+}
+function fmt(d) { return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
+function iso(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+function shiftWeek(n) { currentWeekStart = new Date(currentWeekStart); currentWeekStart.setDate(currentWeekStart.getDate() + n*7); renderCalendar(); }
+function goToday()    { currentWeekStart = new Date('2026-04-13'); renderCalendar(); }
+
+// ── Render calendar ────────────────────────────────────────────────────────────
+function renderCalendar() {
+  const dates = weekDates(currentWeekStart);
+  const techsToShow = activeTechFilter === 'all' ? DATA.technicians : DATA.technicians.filter(t => t.id == activeTechFilter);
+  const colCount = techsToShow.length;
+
+  // Update week label
+  const start = dates[0], end = dates[4];
+  document.getElementById('week-label').textContent =
+    start.getMonth() === end.getMonth()
+      ? `${start.getDate()} – ${end.getDate()} ${MONTHS[start.getMonth()]} ${start.getFullYear()}`
+      : `${start.getDate()} ${MONTHS[start.getMonth()]} – ${end.getDate()} ${MONTHS[end.getMonth()]} ${start.getFullYear()}`;
+
+  // Build appointment lookup: { "YYYY-MM-DD|HH:MM|techId": appt }
+  const lookup = {};
+  DATA.appointments.forEach(a => {
+    if (activeStatuses.has(a.status)) lookup[`${a.date}|${a.time}|${a.techId}`] = a;
+  });
+
+  // Merge imported appointments from localStorage (confirmed + no_answer + sent)
+  Store.getForPlanning().forEach(row => {
+    const appt = Store.toAppointment(row);
+    if (!appt.date) return;
+    const tech = matchAgentToTech(appt.agentName);
+    if (!tech) return;
+    appt.techId = tech.id;
+    const key = `${appt.date}|${appt.time}|${appt.techId}`;
+    if (!lookup[key] && activeStatuses.has(appt.status)) lookup[key] = appt;
+  });
+
+  const typeColors = {
+    'Maintenance':  { bg:'bg-sky-50',    border:'border-sky-200',    text:'text-sky-800',    dot:'bg-sky-400'    },
+    'Installation': { bg:'bg-emerald-50',border:'border-emerald-200',text:'text-emerald-800', dot:'bg-emerald-500' },
+    'Réparation':   { bg:'bg-orange-50', border:'border-orange-200', text:'text-orange-800', dot:'bg-orange-400' }
+  };
+
+  let html = `
+  <div class="sticky top-0 z-10 bg-white border-b border-gray-200">
+    <div class="grid" style="grid-template-columns: 64px repeat(${colCount * 5}, 1fr);">
+      <div class="border-r border-gray-200 bg-gray-50"></div>
+      ${dates.map((d,di) => {
+        const todayClass = iso(d) === TODAY ? 'bg-sky-50' : 'bg-white';
+        return techsToShow.map((tech, ti) => {
+          const isFirst = ti === 0;
+          return `<div class="border-r border-b border-gray-200 ${todayClass} px-2 py-2 text-center ${ti > 0 ? 'border-l border-gray-100' : ''}">
+            ${isFirst ? `<div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">${DAYS[di]} ${d.getDate()}</div>` : ''}
+            <div class="text-[10px] font-medium ${techText[tech.id]} truncate mt-0.5">${isFirst ? '' : ''}${tech.initials}</div>
+          </div>`;
+        }).join('');
+      }).join('')}
+    </div>
+    <!-- Tech header row -->
+    <div class="grid border-b border-gray-200" style="grid-template-columns: 64px repeat(${colCount}, 1fr);">
+      <div class="border-r border-gray-100 bg-gray-50"></div>
+      ${techsToShow.map(tech => `
+        <div class="flex items-center justify-center gap-1.5 px-2 py-1.5 border-r border-gray-100 ${techLight[tech.id]}">
+          <div class="h-4 w-4 rounded-full ${techHead[tech.id]} flex items-center justify-center text-white text-[8px] font-bold">${tech.initials}</div>
+          <span class="text-xs font-medium ${techText[tech.id]} hidden sm:block truncate">${tech.name.split(' ')[0]}</span>
+        </div>`).join('')}
+    </div>
+  </div>
+  <div class="grid" style="grid-template-columns: 64px repeat(${colCount * 5}, 1fr);">
+    <!-- Time col + cells -->
+    ${SLOTS.map(slot => {
+      return `
+      <div class="border-r border-b border-gray-200 bg-gray-50 flex items-center justify-center">
+        <span class="text-[11px] font-medium text-gray-400">${slot}</span>
+      </div>
+      ${dates.map(d => techsToShow.map(tech => {
+        const key = `${iso(d)}|${slot}|${tech.id}`;
+        const appt = lookup[key];
+        const todayBg = iso(d) === TODAY ? 'bg-sky-50/50' : 'bg-white';
+        if (!appt) {
+          return `<div class="cal-cell ${todayBg}" onclick="openModal('${iso(d)}','${slot}','${tech.id}')"></div>`;
+        }
+        const isImported = appt.isImported;
+        const cust = isImported
+          ? { name: appt.nom, phone: appt.telephone, address: appt.adresse }
+          : getCustomer(appt.customerId);
+        const tc = typeColors[appt.type] || typeColors['Maintenance'];
+        const addrShort = (cust.address || '').split(',')[0];
+        const firstName = (cust.name || '').split(' ')[0];
+        // Sanitize appt for JSON serialization (remove circular refs)
+        const apptData = isImported
+          ? { isImported:true, nom:appt.nom, telephone:appt.telephone, adresse:appt.adresse, agentName:appt.agentName, telAgent:appt.telAgent, date:appt.date, time:appt.time, type:appt.type, status:appt.status, notes:appt.notes, techId:appt.techId }
+          : appt;
+        return `
+        <div class="cal-cell ${todayBg}" onclick='showApptPopup(event, ${JSON.stringify(apptData)})'>
+          <div class="appt-card border ${tc.border} ${tc.bg} h-full ${isImported ? 'ring-1 ring-inset ring-sky-300/50' : ''}">
+            <div class="flex items-start gap-1.5">
+              <span class="mt-1 h-2 w-2 shrink-0 rounded-full ${statusDot(appt.status)}"></span>
+              <div class="min-w-0">
+                ${isImported ? '<span class="text-[8px] font-bold text-sky-500 uppercase tracking-wide">Import</span>' : ''}
+                <p class="font-semibold ${tc.text} truncate leading-tight" style="font-size:11px">${firstName}</p>
+                <p class="text-gray-500 truncate" style="font-size:10px">${addrShort}</p>
+                <p class="mt-0.5" style="font-size:10px">
+                  <span class="${tc.text} font-medium">${appt.type.slice(0,4)}.</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }).join('')).join('')}`;
+    }).join('')}
+  </div>`;
+
+  document.getElementById('calendar-wrap').innerHTML = html;
+  lucide.createIcons();
+}
+
+// ── Appointment popup ─────────────────────────────────────────────────────────
+function showApptPopup(e, appt) {
+  e.stopPropagation();
+  const isImported = appt.isImported;
+  const cust = isImported
+    ? { name: appt.nom, phone: appt.telephone, address: appt.adresse }
+    : getCustomer(appt.customerId);
+  const techName = isImported ? appt.agentName : getTechnician(appt.techId)?.name || '—';
+  const techPhone = isImported ? appt.telAgent : getTechnician(appt.techId)?.phone || '';
+  const popup = document.getElementById('appt-popup');
+  document.getElementById('appt-popup-content').innerHTML = `
+    <div class="flex items-center gap-2 mb-3">
+      ${isImported ? '<span class="rounded-full bg-sky-100 text-sky-600 text-[9px] font-bold px-2 py-0.5 uppercase tracking-wide">Import CSV</span>' : ''}
+      <span class="status-badge ${statusBadge(appt.status)}">
+        <span class="h-1.5 w-1.5 rounded-full ${statusDot(appt.status)}"></span>
+        ${appt.status}
+      </span>
+      <span class="text-xs font-medium text-gray-500">${appt.type}</span>
+    </div>
+    <p class="font-semibold text-gray-900">${cust.name}</p>
+    <p class="text-xs text-gray-500 mt-0.5">${cust.phone}</p>
+    <p class="text-xs text-gray-500">${cust.address}</p>
+    <div class="mt-3 flex items-center gap-2 text-xs text-gray-600">
+      <i data-lucide="clock" class="h-3 w-3"></i> ${formatDate(appt.date)} à ${appt.time}
+    </div>
+    <div class="flex items-center gap-2 text-xs text-gray-600 mt-1">
+      <i data-lucide="user" class="h-3 w-3"></i> ${techName}${techPhone ? ` · ${techPhone}` : ''}
+    </div>
+    ${appt.notes ? `<p class="mt-2 text-xs text-gray-500 italic border-t border-gray-100 pt-2">${appt.notes}</p>` : ''}
+    <div class="mt-3 flex gap-2">
+      <button onclick="showToast('Message WhatsApp envoyé à ${cust.name} (simulé)', 'success'); document.getElementById(\'appt-popup\').classList.add(\'hidden\')"
+        class="flex-1 flex items-center justify-center gap-1 rounded-lg bg-emerald-500 py-1.5 text-white text-xs font-medium hover:bg-emerald-600">
+        <i data-lucide="message-circle" class="h-3 w-3"></i> WhatsApp
+      </button>
+      <button onclick="document.getElementById('appt-popup').classList.add('hidden')"
+        class="flex-1 rounded-lg border border-gray-200 py-1.5 text-gray-600 text-xs font-medium hover:bg-gray-50">
+        Modifier
+      </button>
+    </div>`;
+  popup.style.left = `${Math.min(e.pageX, window.innerWidth - 300)}px`;
+  popup.style.top  = `${Math.min(e.pageY, window.innerHeight - 320)}px`;
+  popup.classList.remove('hidden');
+  lucide.createIcons();
+}
+document.addEventListener('click', () => document.getElementById('appt-popup').classList.add('hidden'));
+
+// ── Modal ──────────────────────────────────────────────────────────────────────
+const modalTechSel = document.getElementById('modal-tech');
+DATA.technicians.forEach(t => {
+  const opt = document.createElement('option');
+  opt.value = t.id; opt.textContent = t.name;
+  modalTechSel.appendChild(opt);
+});
+document.getElementById('modal-date').value = TODAY;
+
+function openModal(date, time, techId) {
+  if (date)   document.getElementById('modal-date').value  = date;
+  if (time)   document.getElementById('modal-time').value  = time;
+  if (techId) document.getElementById('modal-tech').value  = techId;
+  document.getElementById('modal').classList.remove('hidden');
+  lucide.createIcons();
+}
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+function saveAppointment() {
+  const custId  = document.getElementById('modal-customer-id').value;
+  const custInp = document.getElementById('modal-customer-input').value;
+  const waSend  = document.getElementById('modal-whatsapp').checked;
+  const name    = custId ? getCustomer(parseInt(custId))?.name : (custInp || 'le client');
+  closeModal();
+  if (waSend) {
+    showToast(`Message WhatsApp envoyé à ${name} (simulé)`, 'success');
+  } else {
+    showToast('Rendez-vous enregistré', 'success');
+  }
+  setTimeout(() => renderCalendar(), 200);
+}
+
+// Customer searchable dropdown
+function filterCustomers(val) {
+  const dd = document.getElementById('customer-dropdown');
+  const filtered = val.length > 0
+    ? DATA.customers.filter(c => c.name.toLowerCase().includes(val.toLowerCase()) || c.phone.includes(val))
+    : DATA.customers;
+  dd.innerHTML = filtered.slice(0,8).map(c => `
+    <button type="button" class="w-full text-left px-3 py-2 hover:bg-gray-50 text-sm" onmousedown="selectCustomer(${c.id},'${c.name}')">
+      <span class="font-medium">${c.name}</span>
+      <span class="text-gray-400 text-xs ml-2">${c.phone}</span>
+    </button>`).join('') || '<p class="px-3 py-2 text-xs text-gray-400">Aucun résultat</p>';
+  dd.classList.remove('hidden');
+}
+function showDropdown()   { filterCustomers(document.getElementById('modal-customer-input').value); }
+function hideDropdown()   { setTimeout(() => document.getElementById('customer-dropdown').classList.add('hidden'), 150); }
+function selectCustomer(id, name) {
+  document.getElementById('modal-customer-input').value = name;
+  document.getElementById('modal-customer-id').value = id;
+  document.getElementById('customer-dropdown').classList.add('hidden');
+}
+
+renderCalendar();
+</script>
+</body>
+</html>

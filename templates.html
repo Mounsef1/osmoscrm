@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Templates & Prestations — BusinessName CRM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{primary:{50:'#f0f9ff',100:'#e0f2fe',500:'#0ea5e9',600:'#0284c7',700:'#0369a1'}}}}}</script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-gray-50">
+<div class="flex h-screen overflow-hidden">
+  <div id="sidebar-container"></div>
+
+  <div class="flex flex-1 flex-col overflow-hidden">
+
+    <!-- Top bar -->
+    <header class="flex h-16 shrink-0 items-center gap-4 border-b border-gray-200 bg-white px-6">
+      <button id="hamburger-btn" class="lg:hidden text-gray-500"><i data-lucide="menu" class="h-5 w-5"></i></button>
+      <div>
+        <h1 class="text-lg font-semibold text-gray-900">Templates & Prestations</h1>
+        <p class="text-xs text-gray-400">Gérez vos messages WhatsApp et types d'interventions</p>
+      </div>
+    </header>
+
+    <!-- Tab bar -->
+    <div class="border-b border-gray-200 bg-white px-6">
+      <div class="flex gap-0">
+        <button onclick="switchTab('templates')" id="tab-templates"
+          class="tab-header active flex items-center gap-2 border-b-2 px-5 py-3.5 text-sm font-medium transition-colors">
+          <i data-lucide="message-square" class="h-4 w-4"></i>
+          Messages WhatsApp
+          <span id="badge-templates" class="ml-1 rounded-full bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5"></span>
+        </button>
+        <button onclick="switchTab('prestations')" id="tab-prestations"
+          class="tab-header flex items-center gap-2 border-b-2 px-5 py-3.5 text-sm font-medium transition-colors">
+          <i data-lucide="wrench" class="h-4 w-4"></i>
+          Prestations & Actions
+          <span id="badge-prestations" class="ml-1 rounded-full bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5"></span>
+        </button>
+      </div>
+    </div>
+
+    <main class="flex-1 overflow-auto p-6">
+      <div id="tab-content"></div>
+    </main>
+  </div>
+</div>
+
+<!-- ── Template modal ──────────────────────────────────────────────────────── -->
+<div id="tmpl-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="modal-backdrop absolute inset-0" onclick="closeTemplateModal()"></div>
+  <div class="relative w-full max-w-4xl rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col" style="max-height:90vh">
+    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4 shrink-0">
+      <h2 class="text-base font-semibold text-gray-900" id="tmpl-modal-title">Nouveau template</h2>
+      <button onclick="closeTemplateModal()" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div class="flex flex-1 overflow-hidden">
+      <!-- Left: form -->
+      <div class="flex-1 overflow-y-auto p-6 space-y-4 border-r border-gray-100">
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Nom du template *</label>
+            <input id="tmpl-name" type="text" placeholder="ex : Confirmation RDV"
+              class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Catégorie *</label>
+            <select id="tmpl-category"
+              class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+              <option value="rdv">Confirmation RDV</option>
+              <option value="maintenance">Rappel maintenance</option>
+              <option value="relance">Relance</option>
+              <option value="custom">Personnalisé</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-xs font-semibold text-gray-700">Corps du message *</label>
+            <span class="text-xs text-gray-400">Insérer une variable :</span>
+          </div>
+          <!-- Variable chips -->
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            ${['{{Nom}}','{{Téléphone}}','{{Date}}','{{Heure}}','{{Prestation}}','{{Agent}}','{{TélAgent}}','{{Machine}}','{{Action}}','{{Retard}}','{{DateEnvoi}}'].map(v=>`
+            <button type="button" onclick="insertVar('${v}')"
+              class="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-mono text-sky-700 hover:bg-sky-100 transition-colors">
+              ${v}
+            </button>`).join('')}
+          </div>
+          <textarea id="tmpl-body" rows="8"
+            placeholder="Bonjour *{{Nom}}* 👋&#10;&#10;Votre rendez-vous est confirmé :&#10;📅 *{{Date}} à {{Heure}}*"
+            oninput="updatePreview()"
+            class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-mono focus:border-sky-400 focus:bg-white focus:outline-none transition leading-relaxed"></textarea>
+        </div>
+
+        <!-- Buttons config (for RDV and maintenance) -->
+        <div id="tmpl-buttons-section">
+          <label class="block text-xs font-semibold text-gray-700 mb-2">Boutons de réponse client</label>
+          <div class="space-y-2" id="tmpl-buttons-list"></div>
+          <button onclick="addButton()" class="mt-2 flex items-center gap-1.5 text-xs text-sky-600 hover:text-sky-700 font-medium">
+            <i data-lucide="plus-circle" class="h-3.5 w-3.5"></i> Ajouter un bouton
+          </button>
+        </div>
+
+      </div>
+      <!-- Right: live preview -->
+      <div class="w-72 shrink-0 overflow-y-auto p-5 bg-gray-50">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Aperçu client</p>
+        <div class="phone-frame" style="transform:scale(0.85);transform-origin:top center;margin-bottom:-60px">
+          <div class="flex items-center justify-between bg-[#1f2c34] px-4 py-2 text-white text-[11px]">
+            <span>9:41</span><span>BusinessName</span>
+          </div>
+          <div class="flex-1 overflow-y-auto p-3" style="background:#0d1418;min-height:200px">
+            <div class="flex justify-start mb-2">
+              <div class="chat-bubble-in border border-white/10 px-3 py-2.5 max-w-[90%]">
+                <p class="text-[10px] font-semibold text-emerald-400 mb-1">BusinessName</p>
+                <p id="preview-body" class="text-[11px] text-gray-200 leading-relaxed whitespace-pre-wrap"></p>
+              </div>
+            </div>
+            <div id="preview-buttons" class="space-y-1.5 mt-2"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="flex items-center justify-end gap-3 border-t border-gray-100 px-6 py-4 shrink-0">
+      <button onclick="closeTemplateModal()" class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">
+        Annuler
+      </button>
+      <button onclick="saveTemplate()"
+        class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-600 shadow-sm transition-colors">
+        <i data-lucide="save" class="h-4 w-4"></i>
+        Enregistrer le template
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Prestation modal ────────────────────────────────────────────────────── -->
+<div id="prest-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="modal-backdrop absolute inset-0" onclick="closePrestModal()"></div>
+  <div class="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4">
+      <h2 class="text-base font-semibold text-gray-900" id="prest-modal-title">Nouvelle prestation</h2>
+      <button onclick="closePrestModal()" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div class="p-6 space-y-4">
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Nom de la prestation *</label>
+        <input id="prest-name" type="text" placeholder="ex : Changement de filtre RO"
+          class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1.5">Type de machine</label>
+          <select id="prest-machine"
+            class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+            <option value="">Toutes les machines</option>
+            <option value="1">Osmoseur domestique</option>
+            <option value="2">Adoucisseur</option>
+            <option value="3">Filtre sous-évier</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1.5">Intervalle recommandé</label>
+          <div class="flex items-center gap-2">
+            <input id="prest-interval" type="number" min="1" max="36" placeholder="4"
+              class="w-20 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+            <span class="text-sm text-gray-500">mois</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Action requise *</label>
+        <input id="prest-action" type="text" placeholder="ex : Changement de filtre"
+          class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 mb-2">Icône</label>
+        <div class="flex flex-wrap gap-2" id="icon-picker">
+          ${['droplets','filter','zap','wrench','package','settings','tool','shield-check','refresh-cw','check-circle-2'].map(ic=>`
+          <button type="button" onclick="selectIcon('${ic}')" data-icon="${ic}"
+            class="icon-btn flex h-9 w-9 items-center justify-center rounded-lg border-2 border-gray-200 text-gray-500 hover:border-sky-300 hover:text-sky-600 transition-all">
+            <i data-lucide="${ic}" class="h-4 w-4"></i>
+          </button>`).join('')}
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Template de rappel associé</label>
+        <select id="prest-template"
+          class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-sky-400 focus:bg-white focus:outline-none transition">
+          <option value="">Aucun (rappel manuel)</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex items-center justify-end gap-3 border-t border-gray-100 px-6 py-4">
+      <button onclick="closePrestModal()" class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">
+        Annuler
+      </button>
+      <button onclick="savePrestation()"
+        class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-600 shadow-sm transition-colors">
+        <i data-lucide="save" class="h-4 w-4"></i>
+        Enregistrer
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete confirm modal -->
+<div id="delete-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="modal-backdrop absolute inset-0" onclick="closeDeleteModal()"></div>
+  <div class="relative w-full max-w-sm rounded-2xl bg-white shadow-2xl p-6">
+    <div class="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 mb-4">
+      <i data-lucide="trash-2" class="h-6 w-6"></i>
+    </div>
+    <h3 class="font-semibold text-gray-900 mb-1" id="delete-title">Supprimer ?</h3>
+    <p class="text-sm text-gray-500 mb-5" id="delete-body">Cette action est irréversible.</p>
+    <div class="flex gap-3">
+      <button onclick="closeDeleteModal()" class="flex-1 rounded-lg border border-gray-200 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+        Annuler
+      </button>
+      <button id="delete-confirm-btn"
+        class="flex-1 rounded-lg bg-red-500 py-2 text-sm font-semibold text-white hover:bg-red-600">
+        Supprimer
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+.tab-header { border-color: transparent; color: #64748b; }
+.tab-header.active { border-color: #0ea5e9; color: #0ea5e9; }
+.tab-header:not(.active):hover { color: #334155; background: #f8fafc; }
+
+.tmpl-card { transition: box-shadow .15s, border-color .15s; }
+.tmpl-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); border-color: #e2e8f0; }
+
+.cat-rdv         { background:#f0f9ff; color:#0369a1; border:1px solid #bae6fd; }
+.cat-maintenance { background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; }
+.cat-relance     { background:#fef2f2; color:#dc2626; border:1px solid #fca5a5; }
+.cat-custom      { background:#f8fafc; color:#475569; border:1px solid #e2e8f0; }
+</style>
+
+<script src="data.js"></script>
+<script src="sidebar.js"></script>
+<script>
+initSidebar('templates');
+
+// ── Storage ───────────────────────────────────────────────────────────────────
+const TMPL_KEY  = 'crm_templates';
+const PREST_KEY = 'crm_prestations';
+
+const DEFAULT_TEMPLATES = [
+  { id:'t1', name:'Confirmation RDV', category:'rdv',
+    body:`Bonjour *{{Nom}}* 👋\n\nVotre rendez-vous est confirmé :\n\n📅 *{{Date}} à {{Heure}}*\n🔧 Prestation : *{{Prestation}}*\n👤 Agent : *{{Agent}}*\n📞 Contact agent : *{{TélAgent}}*\n\nMerci de confirmer votre présence :`,
+    buttons:[{label:'✅ Je confirme', action:'confirm'},{label:'❓ Pas sûr(e) d\'être disponible', action:'not_sure'}]
+  },
+  { id:'t2', name:'Rappel Maintenance — Osmoseur (120j)', category:'maintenance',
+    body:`Bonjour *{{Nom}}* 👋\n\nVotre *{{Machine}}* a besoin de son entretien régulier ({{Action}}).\n\nCela fait *{{Retard}} jours* depuis le dernier entretien. La qualité de votre eau peut être affectée.\n\nSouhaitez-vous prendre rendez-vous ?`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'},{label:'✔️ Déjà fait / Pas besoin', action:'done'}]
+  },
+  { id:'t3', name:'Rappel Maintenance — Adoucisseur (90j)', category:'maintenance',
+    body:`Bonjour *{{Nom}}* 👋\n\nVotre *{{Machine}}* nécessite une {{Action}} ({{Retard}} jours écoulés).\n\nSouhaitez-vous prendre rendez-vous ?`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'},{label:'✔️ Déjà fait / Pas besoin', action:'done'}]
+  },
+  { id:'t4', name:'Rappel Maintenance — Filtre sous-évier (180j)', category:'maintenance',
+    body:`Bonjour *{{Nom}}* 👋\n\nVotre *{{Machine}}* — {{Action}} recommandée après {{Retard}} jours.\n\nSouhaitez-vous planifier l'intervention ?`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'},{label:'✔️ Déjà fait / Pas besoin', action:'done'}]
+  },
+  { id:'t5', name:'2e Rappel — Relance polie', category:'relance',
+    body:`Bonjour *{{Nom}}* 👋\n\nSuite à notre message du {{DateEnvoi}}, nous n'avons pas encore reçu votre confirmation.\n\nVotre *{{Machine}}* nécessite toujours son entretien ({{Action}}).\n\nSouhaitez-vous prendre rendez-vous maintenant ?`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'}]
+  },
+  { id:'t6', name:'3e Rappel — Relance directe', category:'relance',
+    body:`Bonjour *{{Nom}}*,\n\nNous n'avons toujours pas eu de vos nouvelles malgré nos précédents messages.\n\nVotre *{{Machine}}* est en retard d'entretien de {{Retard}} jours. Cela peut affecter la qualité de votre eau.\n\nNous vous invitons à nous répondre rapidement.`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'},{label:'❌ Ne plus me contacter', action:'optout'}]
+  },
+  { id:'t7', name:'Relance urgente', category:'relance',
+    body:`⚠️ Bonjour *{{Nom}}*,\n\nVotre filtre dépasse *{{Retard}} jours* sans remplacement — la limite recommandée est dépassée.\n\nEau potentiellement non purifiée : risque pour la santé de votre famille.\n\nContactez-nous aujourd'hui pour un entretien urgent.`,
+    buttons:[{label:'📅 Je veux prendre rendez-vous', action:'rdv'},{label:'❌ Ne plus me contacter', action:'optout'}]
+  }
+];
+
+const DEFAULT_PRESTATIONS = [
+  { id:'p1', name:'Changement de filtre RO',    machineTypeId:1, intervalMonths:4,  action:'Changement de filtre',       icon:'droplets', templateId:'t2' },
+  { id:'p2', name:'Régénération du sel',          machineTypeId:2, intervalMonths:3,  action:'Régénération du sel',        icon:'filter',   templateId:'t3' },
+  { id:'p3', name:'Changement de cartouche',      machineTypeId:3, intervalMonths:6,  action:'Changement de cartouche',    icon:'zap',      templateId:'t4' },
+  { id:'p4', name:'Vérification complète',        machineTypeId:null,intervalMonths:12, action:'Inspection générale',      icon:'wrench',   templateId:''   },
+  { id:'p5', name:'Installation initiale',        machineTypeId:null,intervalMonths:null,action:'Installation du système',icon:'package',  templateId:''   }
+];
+
+function loadTemplates()   { try { return JSON.parse(localStorage.getItem(TMPL_KEY))  || DEFAULT_TEMPLATES; } catch(e){ return DEFAULT_TEMPLATES; } }
+function loadPrestations() { try { return JSON.parse(localStorage.getItem(PREST_KEY)) || DEFAULT_PRESTATIONS; } catch(e){ return DEFAULT_PRESTATIONS; } }
+function saveTemplates(d)   { localStorage.setItem(TMPL_KEY,  JSON.stringify(d)); }
+function savePrestations(d) { localStorage.setItem(PREST_KEY, JSON.stringify(d)); }
+
+// Init defaults if first load
+if (!localStorage.getItem(TMPL_KEY))  saveTemplates(DEFAULT_TEMPLATES);
+if (!localStorage.getItem(PREST_KEY)) savePrestations(DEFAULT_PRESTATIONS);
+
+let templates   = loadTemplates();
+let prestations = loadPrestations();
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+let activeTab = 'templates';
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('tab-templates').classList.toggle('active', tab === 'templates');
+  document.getElementById('tab-prestations').classList.toggle('active', tab === 'prestations');
+  lucide.createIcons();
+  if (tab === 'templates') renderTemplates();
+  else renderPrestations();
+}
+
+// ── Category config ────────────────────────────────────────────────────────────
+const CAT = {
+  rdv:         { label:'Confirmation RDV',    cls:'cat-rdv',         icon:'calendar-check' },
+  maintenance: { label:'Rappel maintenance',  cls:'cat-maintenance', icon:'wrench'         },
+  relance:     { label:'Relance',             cls:'cat-relance',     icon:'alert-circle'   },
+  custom:      { label:'Personnalisé',        cls:'cat-custom',      icon:'file-text'      }
+};
+
+// ── Render templates tab ──────────────────────────────────────────────────────
+function renderTemplates() {
+  templates = loadTemplates();
+  document.getElementById('badge-templates').textContent = templates.length;
+
+  const container = document.getElementById('tab-content');
+  container.innerHTML = `
+  <div class="max-w-6xl mx-auto">
+    <!-- Toolbar -->
+    <div class="flex items-center gap-3 mb-6">
+      <div class="relative flex-1 max-w-xs">
+        <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"></i>
+        <input type="text" id="tmpl-search" placeholder="Rechercher un template…" oninput="filterTemplates()"
+          class="w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 py-2 text-sm focus:border-sky-400 focus:outline-none transition">
+      </div>
+      <!-- Category filter -->
+      <div class="flex gap-1.5">
+        <button onclick="setCatFilter('all')" data-cat="all"
+          class="cat-filter-btn rounded-full border px-3 py-1 text-xs font-medium transition-all bg-sky-500 text-white border-sky-500">
+          Tous
+        </button>
+        ${Object.entries(CAT).map(([k,v])=>`
+        <button onclick="setCatFilter('${k}')" data-cat="${k}"
+          class="cat-filter-btn rounded-full border px-3 py-1 text-xs font-medium transition-all bg-white text-gray-600 border-gray-200 hover:border-gray-300">
+          ${v.label}
+        </button>`).join('')}
+      </div>
+      <button onclick="openTemplateModal()"
+        class="ml-auto flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 shadow-sm transition-colors">
+        <i data-lucide="plus" class="h-4 w-4"></i>
+        Nouveau template
+      </button>
+    </div>
+
+    <!-- Cards grid -->
+    <div id="tmpl-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+  </div>`;
+  lucide.createIcons();
+  filterTemplates();
+}
+
+let activeCatFilter = 'all';
+function setCatFilter(cat) {
+  activeCatFilter = cat;
+  document.querySelectorAll('.cat-filter-btn').forEach(b => {
+    const isActive = b.dataset.cat === cat;
+    b.className = `cat-filter-btn rounded-full border px-3 py-1 text-xs font-medium transition-all ${isActive ? 'bg-sky-500 text-white border-sky-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`;
+  });
+  filterTemplates();
+}
+
+function filterTemplates() {
+  const q = document.getElementById('tmpl-search')?.value?.toLowerCase() || '';
+  const filtered = templates.filter(t => {
+    const matchCat = activeCatFilter === 'all' || t.category === activeCatFilter;
+    const matchQ   = !q || t.name.toLowerCase().includes(q) || t.body.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  const vars = body => {
+    const found = [...new Set((body.match(/\{\{[^}]+\}\}/g) || []))];
+    return found.slice(0,4).map(v => `<span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-mono text-gray-600">${v}</span>`).join('') +
+           (found.length > 4 ? `<span class="text-[10px] text-gray-400">+${found.length-4}</span>` : '');
+  };
+
+  document.getElementById('tmpl-grid').innerHTML = filtered.length === 0
+    ? `<div class="col-span-3 flex flex-col items-center justify-center py-20 text-center">
+        <div class="flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 text-gray-300 mb-4">
+          <i data-lucide="message-square-off" class="h-8 w-8"></i>
+        </div>
+        <p class="text-gray-500 font-medium">Aucun template trouvé</p>
+       </div>`
+    : filtered.map(t => {
+      const cat = CAT[t.category] || CAT.custom;
+      const isDefault = DEFAULT_TEMPLATES.some(d => d.id === t.id);
+      const preview = t.body.replace(/\*(.+?)\*/g,'$1').replace(/\n/g,' ').slice(0,90) + '…';
+      return `
+      <div class="tmpl-card rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden flex flex-col">
+        <!-- Card header -->
+        <div class="flex items-start gap-3 p-5 pb-3">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-50 border border-gray-100 text-gray-500">
+            <i data-lucide="${cat.icon}" class="h-4 w-4"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <p class="font-semibold text-gray-900 text-sm truncate">${t.name}</p>
+              ${isDefault ? '<span class="text-[9px] font-bold uppercase text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">Défaut</span>' : ''}
+            </div>
+            <span class="inline-block mt-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${cat.cls}">${cat.label}</span>
+          </div>
+        </div>
+        <!-- Preview -->
+        <div class="px-5 pb-3">
+          <p class="text-xs text-gray-500 leading-relaxed font-mono bg-gray-50 rounded-lg px-3 py-2.5 border border-gray-100">${preview}</p>
+        </div>
+        <!-- Variables -->
+        <div class="px-5 pb-3 flex flex-wrap gap-1.5 items-center">
+          <span class="text-[10px] text-gray-400 font-medium mr-1">Variables :</span>
+          ${vars(t.body)}
+        </div>
+        <!-- Buttons preview -->
+        ${t.buttons?.length ? `
+        <div class="px-5 pb-3 space-y-1">
+          ${t.buttons.map(b=>`<div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 text-center">${b.label}</div>`).join('')}
+        </div>` : ''}
+        <!-- Actions -->
+        <div class="mt-auto flex items-center gap-1 border-t border-gray-100 px-4 py-3">
+          <button onclick="openTemplateModal('${t.id}')"
+            class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors">
+            <i data-lucide="pencil" class="h-3.5 w-3.5"></i> Modifier
+          </button>
+          <button onclick="duplicateTemplate('${t.id}')"
+            class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors">
+            <i data-lucide="copy" class="h-3.5 w-3.5"></i> Dupliquer
+          </button>
+          <button onclick="confirmDelete('template','${t.id}','${t.name.replace(/'/g,"\\'")}' )"
+            class="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-50 transition-colors">
+            <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  lucide.createIcons();
+}
+
+// ── Render prestations tab ────────────────────────────────────────────────────
+function renderPrestations() {
+  prestations = loadPrestations();
+  document.getElementById('badge-prestations').textContent = prestations.length;
+
+  const machineLabel = { 1:'Osmoseur domestique', 2:'Adoucisseur', 3:'Filtre sous-évier' };
+
+  document.getElementById('tab-content').innerHTML = `
+  <div class="max-w-5xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+      <p class="text-sm text-gray-500">${prestations.length} prestation${prestations.length>1?'s':''} configurée${prestations.length>1?'s':''}</p>
+      <button onclick="openPrestModal()"
+        class="flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 shadow-sm transition-colors">
+        <i data-lucide="plus" class="h-4 w-4"></i>
+        Nouvelle prestation
+      </button>
+    </div>
+
+    <div class="rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-gray-100 bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+            <th class="px-5 py-3.5 text-left">Prestation</th>
+            <th class="px-4 py-3.5 text-left">Machine concernée</th>
+            <th class="px-4 py-3.5 text-left">Action requise</th>
+            <th class="px-4 py-3.5 text-center">Rappel auto</th>
+            <th class="px-4 py-3.5 text-left">Template associé</th>
+            <th class="px-5 py-3.5 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-50">
+          ${prestations.map(p => {
+            const tmpl = templates.find(t => t.id === p.templateId);
+            const cat = tmpl ? (CAT[tmpl.category] || CAT.custom) : null;
+            return `
+            <tr class="hover:bg-gray-50/50 transition-colors group">
+              <td class="px-5 py-4">
+                <div class="flex items-center gap-3">
+                  <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                    <i data-lucide="${p.icon || 'wrench'}" class="h-4 w-4"></i>
+                  </div>
+                  <span class="font-medium text-gray-900">${p.name}</span>
+                </div>
+              </td>
+              <td class="px-4 py-4">
+                <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600">
+                  ${machineLabel[p.machineTypeId] || 'Toutes'}
+                </span>
+              </td>
+              <td class="px-4 py-4 text-gray-600 text-sm">${p.action}</td>
+              <td class="px-4 py-4 text-center">
+                ${p.intervalMonths
+                  ? `<div class="inline-flex flex-col items-center">
+                       <span class="text-base font-bold text-sky-600">${p.intervalMonths}</span>
+                       <span class="text-[10px] text-gray-400">mois</span>
+                     </div>`
+                  : '<span class="text-gray-300 text-xs">—</span>'}
+              </td>
+              <td class="px-4 py-4">
+                ${tmpl
+                  ? `<div class="flex items-center gap-2">
+                       <span class="rounded-full px-2.5 py-1 text-[10px] font-semibold ${cat.cls}">${cat.label}</span>
+                       <span class="text-xs text-gray-600 truncate max-w-[140px]">${tmpl.name}</span>
+                     </div>`
+                  : '<span class="text-xs text-gray-400">Aucun</span>'}
+              </td>
+              <td class="px-5 py-4">
+                <div class="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button onclick="openPrestModal('${p.id}')"
+                    class="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
+                    <i data-lucide="pencil" class="h-3.5 w-3.5"></i> Modifier
+                  </button>
+                  <button onclick="confirmDelete('prestation','${p.id}','${p.name.replace(/'/g,"\\'")}' )"
+                    class="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-100">
+                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Info banner -->
+    <div class="mt-5 rounded-xl border border-sky-100 bg-sky-50 px-5 py-4 flex items-start gap-3">
+      <i data-lucide="info" class="h-4 w-4 text-sky-500 shrink-0 mt-0.5"></i>
+      <div>
+        <p class="text-sm font-medium text-sky-800">Comment fonctionnent les rappels automatiques ?</p>
+        <p class="text-xs text-sky-600 mt-0.5">Après chaque visite complétée, le système planifie automatiquement un rappel WhatsApp au client selon l'intervalle défini ici. Le template associé sera utilisé pour le message.</p>
+      </div>
+    </div>
+  </div>`;
+  lucide.createIcons();
+}
+
+// ── Template modal ────────────────────────────────────────────────────────────
+let editingTemplateId = null;
+let modalButtons = [];
+
+function openTemplateModal(id) {
+  editingTemplateId = id || null;
+  const t = id ? templates.find(x => x.id === id) : null;
+
+  document.getElementById('tmpl-modal-title').textContent = t ? 'Modifier le template' : 'Nouveau template';
+  document.getElementById('tmpl-name').value     = t?.name     || '';
+  document.getElementById('tmpl-category').value = t?.category || 'rdv';
+  document.getElementById('tmpl-body').value     = t?.body     || '';
+  modalButtons = t?.buttons ? [...t.buttons.map(b=>({...b}))] : [];
+
+  renderModalButtons();
+  updatePreview();
+  document.getElementById('tmpl-modal').classList.remove('hidden');
+  lucide.createIcons();
+}
+function closeTemplateModal() { document.getElementById('tmpl-modal').classList.add('hidden'); }
+
+function insertVar(v) {
+  const ta = document.getElementById('tmpl-body');
+  const start = ta.selectionStart, end = ta.selectionEnd;
+  ta.value = ta.value.slice(0,start) + v + ta.value.slice(end);
+  ta.selectionStart = ta.selectionEnd = start + v.length;
+  ta.focus();
+  updatePreview();
+}
+
+function updatePreview() {
+  const body = document.getElementById('tmpl-body')?.value || '';
+  const preview = body
+    .replace(/{{Nom}}/g,'Mohamed Alaoui')
+    .replace(/{{Date}}/g,'22/04/2026')
+    .replace(/{{Heure}}/g,'09:00')
+    .replace(/{{Prestation}}/g,'Maintenance Osmoseur')
+    .replace(/{{Agent}}/g,'Youssef Amrani')
+    .replace(/{{TélAgent}}/g,'+212 661 23 45 67')
+    .replace(/{{Machine}}/g,'Osmoseur AQUA-PRO 500')
+    .replace(/{{Action}}/g,'Changement de filtre')
+    .replace(/{{Retard}}/g,'134')
+    .replace(/{{DateEnvoi}}/g,'03/04/2026')
+    .replace(/{{Téléphone}}/g,'+212 661 11 22 33');
+  const html = preview.replace(/\*(.+?)\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
+  const el = document.getElementById('preview-body');
+  if (el) el.innerHTML = html;
+
+  const btnsEl = document.getElementById('preview-buttons');
+  if (btnsEl) {
+    btnsEl.innerHTML = modalButtons.map(b =>
+      `<div class="rounded-xl border border-emerald-500/30 bg-[#1f2c34] py-2 text-center text-[11px] font-medium text-sky-400">${b.label}</div>`
+    ).join('');
+  }
+}
+
+function renderModalButtons() {
+  document.getElementById('tmpl-buttons-list').innerHTML = modalButtons.map((b,i) => `
+  <div class="flex items-center gap-2">
+    <input type="text" value="${b.label.replace(/"/g,'&quot;')}"
+      oninput="modalButtons[${i}].label=this.value; updatePreview()"
+      class="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm focus:border-sky-400 focus:outline-none transition">
+    <select onchange="modalButtons[${i}].action=this.value"
+      class="rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 text-xs focus:border-sky-400 focus:outline-none transition">
+      ${[['confirm','Confirmer'],['not_sure','Pas sûr'],['rdv','Veut RDV'],['done','Déjà fait'],['optout','Opt-out'],['reschedule','Reporter']].map(([v,l])=>`
+      <option value="${v}" ${b.action===v?'selected':''}>${l}</option>`).join('')}
+    </select>
+    <button onclick="removeButton(${i})" class="text-gray-300 hover:text-red-500 transition-colors">
+      <i data-lucide="x" class="h-4 w-4"></i>
+    </button>
+  </div>`).join('');
+  lucide.createIcons();
+}
+
+function addButton() {
+  if (modalButtons.length >= 3) { showToast('Maximum 3 boutons par message', 'error'); return; }
+  modalButtons.push({ label: 'Nouveau bouton', action: 'confirm' });
+  renderModalButtons();
+  updatePreview();
+}
+function removeButton(i) { modalButtons.splice(i,1); renderModalButtons(); updatePreview(); }
+
+function saveTemplate() {
+  const name = document.getElementById('tmpl-name').value.trim();
+  const cat  = document.getElementById('tmpl-category').value;
+  const body = document.getElementById('tmpl-body').value.trim();
+  if (!name || !body) { showToast('Nom et corps du message requis', 'error'); return; }
+
+  templates = loadTemplates();
+  if (editingTemplateId) {
+    const idx = templates.findIndex(t => t.id === editingTemplateId);
+    if (idx > -1) templates[idx] = { ...templates[idx], name, category: cat, body, buttons: modalButtons };
+  } else {
+    templates.push({ id: 't' + Date.now(), name, category: cat, body, buttons: modalButtons });
+  }
+  saveTemplates(templates);
+  closeTemplateModal();
+  showToast(editingTemplateId ? 'Template mis à jour' : 'Template créé', 'success');
+  renderTemplates();
+}
+
+function duplicateTemplate(id) {
+  templates = loadTemplates();
+  const t = templates.find(x => x.id === id);
+  if (!t) return;
+  templates.push({ ...t, id: 't' + Date.now(), name: t.name + ' (copie)', buttons: t.buttons ? [...t.buttons] : [] });
+  saveTemplates(templates);
+  showToast('Template dupliqué', 'success');
+  renderTemplates();
+}
+
+// ── Prestation modal ──────────────────────────────────────────────────────────
+let editingPrestId = null;
+let selectedIcon   = 'wrench';
+
+function openPrestModal(id) {
+  editingPrestId = id || null;
+  const p = id ? prestations.find(x => x.id === id) : null;
+
+  document.getElementById('prest-modal-title').textContent = p ? 'Modifier la prestation' : 'Nouvelle prestation';
+  document.getElementById('prest-name').value     = p?.name           || '';
+  document.getElementById('prest-machine').value  = p?.machineTypeId  || '';
+  document.getElementById('prest-interval').value = p?.intervalMonths || '';
+  document.getElementById('prest-action').value   = p?.action         || '';
+  selectedIcon = p?.icon || 'wrench';
+
+  // Fill template select
+  const sel = document.getElementById('prest-template');
+  sel.innerHTML = '<option value="">Aucun (rappel manuel)</option>' +
+    loadTemplates().filter(t => ['maintenance','relance'].includes(t.category)).map(t =>
+      `<option value="${t.id}" ${t.id===p?.templateId?'selected':''}>${t.name}</option>`
+    ).join('');
+
+  // Update icon picker
+  document.querySelectorAll('.icon-btn').forEach(b => {
+    const active = b.dataset.icon === selectedIcon;
+    b.className = `icon-btn flex h-9 w-9 items-center justify-center rounded-lg border-2 transition-all ${active ? 'border-sky-400 bg-sky-50 text-sky-600' : 'border-gray-200 text-gray-500 hover:border-sky-300 hover:text-sky-600'}`;
+  });
+
+  document.getElementById('prest-modal').classList.remove('hidden');
+  lucide.createIcons();
+}
+function closePrestModal() { document.getElementById('prest-modal').classList.add('hidden'); }
+
+function selectIcon(ic) {
+  selectedIcon = ic;
+  document.querySelectorAll('.icon-btn').forEach(b => {
+    const active = b.dataset.icon === ic;
+    b.className = `icon-btn flex h-9 w-9 items-center justify-center rounded-lg border-2 transition-all ${active ? 'border-sky-400 bg-sky-50 text-sky-600' : 'border-gray-200 text-gray-500 hover:border-sky-300 hover:text-sky-600'}`;
+  });
+}
+
+function savePrestation() {
+  const name     = document.getElementById('prest-name').value.trim();
+  const action   = document.getElementById('prest-action').value.trim();
+  const machine  = document.getElementById('prest-machine').value;
+  const interval = document.getElementById('prest-interval').value;
+  const tmplId   = document.getElementById('prest-template').value;
+  if (!name || !action) { showToast('Nom et action requis', 'error'); return; }
+
+  prestations = loadPrestations();
+  const obj = {
+    name, action,
+    machineTypeId:  machine ? parseInt(machine) : null,
+    intervalMonths: interval ? parseInt(interval) : null,
+    icon: selectedIcon,
+    templateId: tmplId || ''
+  };
+  if (editingPrestId) {
+    const idx = prestations.findIndex(p => p.id === editingPrestId);
+    if (idx > -1) prestations[idx] = { ...prestations[idx], ...obj };
+  } else {
+    prestations.push({ id: 'p' + Date.now(), ...obj });
+  }
+  savePrestations(prestations);
+  closePrestModal();
+  showToast(editingPrestId ? 'Prestation mise à jour' : 'Prestation créée', 'success');
+  renderPrestations();
+}
+
+// ── Delete ─────────────────────────────────────────────────────────────────────
+let deleteTarget = null;
+
+function confirmDelete(type, id, name) {
+  deleteTarget = { type, id };
+  document.getElementById('delete-title').textContent = `Supprimer "${name}" ?`;
+  document.getElementById('delete-body').textContent  =
+    type === 'template'
+      ? 'Ce template ne sera plus disponible pour les envois WhatsApp.'
+      : 'Cette prestation et ses rappels automatiques seront supprimés.';
+  document.getElementById('delete-confirm-btn').onclick = executeDelete;
+  document.getElementById('delete-modal').classList.remove('hidden');
+  lucide.createIcons();
+}
+function closeDeleteModal() { document.getElementById('delete-modal').classList.add('hidden'); deleteTarget = null; }
+function executeDelete() {
+  if (!deleteTarget) return;
+  if (deleteTarget.type === 'template') {
+    templates = loadTemplates().filter(t => t.id !== deleteTarget.id);
+    saveTemplates(templates);
+    closeDeleteModal();
+    showToast('Template supprimé', 'success');
+    renderTemplates();
+  } else {
+    prestations = loadPrestations().filter(p => p.id !== deleteTarget.id);
+    savePrestations(prestations);
+    closeDeleteModal();
+    showToast('Prestation supprimée', 'success');
+    renderPrestations();
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+renderTemplates();
+document.getElementById('badge-prestations').textContent = loadPrestations().length;
+</script>
+</body>
+</html>

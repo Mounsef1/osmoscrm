@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Import RDV — BusinessName CRM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{primary:{50:'#f0f9ff',100:'#e0f2fe',500:'#0ea5e9',600:'#0284c7',700:'#0369a1'}}}}}</script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-gray-50">
+<div class="flex h-screen overflow-hidden">
+  <div id="sidebar-container"></div>
+
+  <div class="flex flex-1 flex-col overflow-hidden">
+
+    <!-- Top bar -->
+    <header class="flex h-16 shrink-0 items-center gap-4 border-b border-gray-200 bg-white px-6">
+      <button id="hamburger-btn" class="lg:hidden text-gray-500"><i data-lucide="menu" class="h-5 w-5"></i></button>
+      <div>
+        <h1 class="text-lg font-semibold text-gray-900">Import de rendez-vous</h1>
+        <p class="text-xs text-gray-400">Importez un fichier CSV et envoyez les confirmations WhatsApp en masse</p>
+      </div>
+    </header>
+
+    <!-- Step indicator -->
+    <div class="border-b border-gray-100 bg-white px-6 py-0">
+      <div class="flex items-center" id="step-indicator"></div>
+    </div>
+
+    <!-- Main content -->
+    <main class="flex-1 overflow-auto p-6">
+      <div id="step-content"></div>
+    </main>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="sidebar.js"></script>
+<script>
+initSidebar('import');
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentStep = 1;
+let importedRows = []; // { id, nom, telephone, adresse, prestation, agent, telAgent, date, heure, status, sentAt }
+let nextId = 1;
+let selectedTemplateId = null;
+
+const STEPS = [
+  { n:1, label:'Import du fichier',      icon:'upload'         },
+  { n:2, label:'Validation des données', icon:'table-2'        },
+  { n:3, label:'Envoi & Suivi',          icon:'send'           }
+];
+
+const STATUS = {
+  pending:     { label:'En attente',     dot:'bg-gray-400',    badge:'bg-gray-100 text-gray-600'       },
+  sent:        { label:'Envoyé',         dot:'bg-sky-500',     badge:'bg-sky-100 text-sky-700'         },
+  confirmed:   { label:'Confirmé',       dot:'bg-emerald-500', badge:'bg-emerald-100 text-emerald-700' },
+  reschedule:  { label:'À reporter',     dot:'bg-amber-400',   badge:'bg-amber-100 text-amber-700'     },
+  no_answer:   { label:'Sans réponse',   dot:'bg-purple-400',  badge:'bg-purple-100 text-purple-700'   }
+};
+
+// ── Step indicator ─────────────────────────────────────────────────────────────
+function renderStepIndicator() {
+  document.getElementById('step-indicator').innerHTML = STEPS.map((s, i) => {
+    const done    = s.n < currentStep;
+    const active  = s.n === currentStep;
+    const future  = s.n > currentStep;
+    const lineColor = done ? 'bg-sky-500' : 'bg-gray-200';
+    return `
+    ${i > 0 ? `<div class="flex-1 h-0.5 mx-2 ${lineColor} transition-colors duration-300"></div>` : ''}
+    <button onclick="goStep(${s.n})" ${future ? 'disabled' : ''}
+      class="flex items-center gap-2.5 py-4 transition-all ${future ? 'opacity-40 cursor-default' : 'cursor-pointer hover:opacity-80'}">
+      <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors
+                  ${done ? 'bg-sky-500 text-white' : active ? 'bg-sky-500 text-white ring-4 ring-sky-100' : 'bg-gray-200 text-gray-500'}">
+        ${done ? '<i data-lucide="check" class="h-3.5 w-3.5"></i>' : s.n}
+      </div>
+      <span class="text-sm font-medium whitespace-nowrap ${active ? 'text-sky-600' : done ? 'text-gray-700' : 'text-gray-400'}">${s.label}</span>
+    </button>`;
+  }).join('');
+  lucide.createIcons();
+}
+
+function goStep(n) {
+  if (n > currentStep) return;
+  currentStep = n;
+  renderStepIndicator();
+  renderStep();
+}
+
+// ── CSV Parser ─────────────────────────────────────────────────────────────────
+function parseCSVLine(line, sep) {
+  const result = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { inQ = !inQ; }
+    else if (ch === sep && !inQ) { result.push(cur.trim()); cur = ''; }
+    else { cur += ch; }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+function parseCSV(text) {
+  // Handle BOM and line endings
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = text.trim().split('\n').filter(l => l.trim());
+  if (lines.length < 2) return [];
+  const sep = lines[0].includes(';') ? ';' : ',';
+  const headers = parseCSVLine(lines[0], sep).map(h => h.replace(/"/g,'').trim());
+
+  // Flexible header mapping
+  const map = h => {
+    const l = h.toLowerCase().replace(/[^a-záàâäéèêëîïôöùûü]/gi,' ').trim();
+    if (/^nom/.test(l))           return 'nom';
+    if (/t.l.phone/.test(l) && /agent/.test(l)) return 'telAgent';
+    if (/t.l.phone|tel|phone/.test(l)) return 'telephone';
+    if (/adresse|address/.test(l)) return 'adresse';
+    if (/prestation|service/.test(l)) return 'prestation';
+    if (/agent/.test(l))          return 'agent';
+    if (/date/.test(l))           return 'date';
+    if (/heure|time|hour/.test(l)) return 'heure';
+    return null;
+  };
+
+  const colMap = headers.map(map);
+  const rows = [];
+  lines.slice(1).forEach(line => {
+    const vals = parseCSVLine(line, sep);
+    const row = { id: nextId++, status: 'pending', sentAt: null, errors: [] };
+    colMap.forEach((field, i) => { if (field) row[field] = (vals[i] || '').replace(/^"|"$/g,'').trim(); });
+    // Validate
+    ['nom','telephone','prestation','agent','date','heure'].forEach(f => {
+      if (!row[f]) row.errors.push(f);
+    });
+    rows.push(row);
+  });
+  return rows;
+}
+
+// ── Download sample ────────────────────────────────────────────────────────────
+function downloadSample() {
+  const csv = `Nom,Téléphone,Adresse,Prestation,Agent,Téléphone Agent,Date,Heure
+Mohamed Alaoui,+212661112233,"45 Rue des Fleurs, Maarif, Casablanca",Maintenance Osmoseur,Youssef Amrani,+212661234567,22/04/2026,09:00
+Fatima Benomar,+212662223344,"12 Bd d'Anfa, Ain Diab, Casablanca",Installation Osmoseur,Hamza Benali,+212662345678,22/04/2026,11:00
+Hassan Chraibi,+212663334455,"7 Rue Ibn Battouta, Hay Riad, Rabat",Réparation Adoucisseur,Karim Tazi,+212663456789,23/04/2026,09:00
+Nadia Essaidi,+212664445566,"23 Avenue Al Qods, Agdal, Rabat",Maintenance Filtre sous-évier,Rachid Oukili,+212664567890,23/04/2026,14:00
+Youssef Filali,+212665556677,"8 Rue Colbert, Bourgogne, Casablanca",Installation Adoucisseur,Youssef Amrani,+212661234567,24/04/2026,10:00
+Samira Ghali,+212666667788,"19 Rue de Tunis, Californie, Casablanca",Maintenance Osmoseur,Hamza Benali,+212662345678,24/04/2026,14:00
+Omar Haddad,+212667778899,"3 Rue Ain Khalouiya, Souissi, Rabat",Changement cartouche,Karim Tazi,+212663456789,25/04/2026,08:00`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'modele-rdv.csv';
+  a.click();
+}
+
+function loadSample() {
+  importedRows = parseCSV(`Nom,Téléphone,Adresse,Prestation,Agent,Téléphone Agent,Date,Heure
+Mohamed Alaoui,+212661112233,"45 Rue des Fleurs, Maarif, Casablanca",Maintenance Osmoseur,Youssef Amrani,+212661234567,22/04/2026,09:00
+Fatima Benomar,+212662223344,"12 Bd d'Anfa, Ain Diab, Casablanca",Installation Osmoseur,Hamza Benali,+212662345678,22/04/2026,11:00
+Hassan Chraibi,+212663334455,"7 Rue Ibn Battouta, Hay Riad, Rabat",Réparation Adoucisseur,Karim Tazi,+212663456789,23/04/2026,09:00
+Nadia Essaidi,+212664445566,"23 Avenue Al Qods, Agdal, Rabat",Maintenance Filtre sous-évier,Rachid Oukili,+212664567890,23/04/2026,14:00
+Youssef Filali,+212665556677,"8 Rue Colbert, Bourgogne, Casablanca",Installation Adoucisseur,Youssef Amrani,+212661234567,24/04/2026,10:00
+Samira Ghali,+212666667788,"19 Rue de Tunis, Californie, Casablanca",Maintenance Osmoseur,Hamza Benali,+212662345678,24/04/2026,14:00
+Omar Haddad,+212667778899,"3 Rue Ain Khalouiya, Souissi, Rabat",Changement cartouche,Karim Tazi,+212663456789,25/04/2026,08:00`);
+  currentStep = 2;
+  renderStepIndicator();
+  renderStep();
+}
+
+// ── Render steps ───────────────────────────────────────────────────────────────
+
+function renderStep() {
+  if (currentStep === 1) renderStep1();
+  else if (currentStep === 2) renderStep2();
+  else renderStep3();
+}
+
+// ── STEP 1 — Import ──────────────────────────────────────────────────────────
+function renderStep1() {
+  document.getElementById('step-content').innerHTML = `
+  <div class="max-w-3xl mx-auto space-y-6">
+
+    <!-- Upload zone -->
+    <div id="drop-zone"
+      class="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 bg-white p-12 text-center transition-all hover:border-sky-400 hover:bg-sky-50/30 cursor-pointer"
+      onclick="document.getElementById('file-input').click()"
+      ondragover="event.preventDefault(); this.classList.add('border-sky-400','bg-sky-50/50')"
+      ondragleave="this.classList.remove('border-sky-400','bg-sky-50/50')"
+      ondrop="handleDrop(event)">
+      <div class="flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-100 text-sky-500 mb-4">
+        <i data-lucide="upload-cloud" class="h-8 w-8"></i>
+      </div>
+      <p class="text-base font-semibold text-gray-900">Glissez votre fichier CSV ici</p>
+      <p class="mt-1 text-sm text-gray-500">ou cliquez pour sélectionner un fichier</p>
+      <p class="mt-3 text-xs text-gray-400">Formats acceptés : .csv — Séparateur : virgule ou point-virgule</p>
+      <input id="file-input" type="file" accept=".csv,.txt" class="hidden" onchange="handleFile(this.files[0])">
+    </div>
+
+    <!-- Or load sample -->
+    <div class="flex items-center gap-4">
+      <div class="flex-1 border-t border-gray-200"></div>
+      <span class="text-xs text-gray-400 font-medium">OU</span>
+      <div class="flex-1 border-t border-gray-200"></div>
+    </div>
+    <div class="flex gap-3">
+      <button onclick="loadSample()"
+        class="flex-1 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50 py-4 text-sm font-medium text-emerald-700 hover:bg-emerald-100 hover:border-emerald-400 transition-colors">
+        <i data-lucide="play-circle" class="h-4 w-4"></i>
+        Charger les données d'exemple (7 RDV)
+      </button>
+      <button onclick="downloadSample()"
+        class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-4 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors">
+        <i data-lucide="download" class="h-4 w-4"></i>
+        Télécharger le modèle CSV
+      </button>
+    </div>
+
+    <!-- Schema reference -->
+    <div class="rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-3 bg-gray-50">
+        <i data-lucide="table-2" class="h-4 w-4 text-gray-500"></i>
+        <span class="text-sm font-semibold text-gray-700">Schéma attendu — colonnes du fichier CSV</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-gray-100 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              <th class="px-5 py-3 text-left">Colonne</th>
+              <th class="px-4 py-3 text-left">Description</th>
+              <th class="px-4 py-3 text-left">Exemple</th>
+              <th class="px-4 py-3 text-left">Requis</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-50">
+            ${[
+              ['Nom',              'Nom complet du client',                    'Mohamed Alaoui',            true ],
+              ['Téléphone',        'Numéro WhatsApp du client (format +212)',  '+212 661 11 22 33',         true ],
+              ['Adresse',          'Adresse complète du client',               '45 Rue des Fleurs, Maarif', false],
+              ['Prestation',       'Type d\'intervention',                     'Maintenance Osmoseur',       true ],
+              ['Agent',            'Nom du technicien/agent',                  'Youssef Amrani',            true ],
+              ['Téléphone Agent',  'Numéro de contact de l\'agent',            '+212 661 23 45 67',         false],
+              ['Date',             'Date du RDV (format JJ/MM/AAAA)',          '22/04/2026',                true ],
+              ['Heure',            'Heure du RDV (format HH:MM)',              '09:00',                     true ]
+            ].map(([col, desc, ex, req]) => `
+            <tr class="hover:bg-gray-50/50">
+              <td class="px-5 py-3">
+                <code class="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 border border-sky-100">${col}</code>
+              </td>
+              <td class="px-4 py-3 text-gray-600">${desc}</td>
+              <td class="px-4 py-3 text-gray-400 font-mono text-xs">${ex}</td>
+              <td class="px-4 py-3">
+                ${req
+                  ? '<span class="inline-flex items-center gap-1 text-xs font-medium text-red-600"><i data-lucide="asterisk" class="h-3 w-3"></i>Requis</span>'
+                  : '<span class="text-xs text-gray-400">Optionnel</span>'}
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="border-t border-gray-100 bg-amber-50 px-5 py-3 flex items-center gap-2">
+        <i data-lucide="info" class="h-3.5 w-3.5 text-amber-600 shrink-0"></i>
+        <p class="text-xs text-amber-700">La première ligne du fichier doit contenir les en-têtes de colonnes. L'ordre des colonnes n'a pas d'importance.</p>
+      </div>
+    </div>
+
+    <!-- WhatsApp template preview -->
+    <div class="rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-3 bg-gray-50">
+        <i data-lucide="message-circle" class="h-4 w-4 text-emerald-500"></i>
+        <span class="text-sm font-semibold text-gray-700">Template du message WhatsApp envoyé</span>
+        <span class="ml-auto text-xs text-gray-400">Personnalisable à l'étape 3</span>
+      </div>
+      <div class="grid md:grid-cols-2 gap-0 divide-y md:divide-y-0 md:divide-x divide-gray-100">
+        <!-- Template with variables -->
+        <div class="p-5">
+          <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Variables du template</p>
+          <pre class="text-xs leading-relaxed text-gray-700 whitespace-pre-wrap font-mono bg-gray-50 rounded-xl p-4 border border-gray-100">${escapeHtml(`Bonjour *{{Nom}}* 👋
+
+Votre rendez-vous est confirmé :
+
+📅 *{{Date}} à {{Heure}}*
+🔧 Prestation : *{{Prestation}}*
+👤 Agent : *{{Agent}}*
+📞 Contact agent : *{{Téléphone Agent}}*
+
+Merci de confirmer votre présence :`)}</pre>
+          <div class="mt-3 space-y-2">
+            <div class="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2">
+              <span class="text-base">✅</span>
+              <span class="text-sm font-medium text-emerald-700">Je confirme ma présence</span>
+              <span class="ml-auto text-xs text-gray-400">→ Statut : Confirmé</span>
+            </div>
+            <div class="flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+              <span class="text-base">🔄</span>
+              <span class="text-sm font-medium text-amber-700">Je souhaite reporter mon RDV</span>
+              <span class="ml-auto text-xs text-gray-400">→ Statut : À reporter</span>
+            </div>
+            <div class="flex items-center gap-2 rounded-lg bg-purple-50 border border-purple-200 px-3 py-2">
+              <span class="text-base">⏰</span>
+              <span class="text-sm font-medium text-purple-700">Pas de réponse (après 48h)</span>
+              <span class="ml-auto text-xs text-gray-400">→ Statut : Sans réponse</span>
+            </div>
+          </div>
+        </div>
+        <!-- Phone preview -->
+        <div class="p-5 flex flex-col items-center bg-gray-50">
+          <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 self-start">Aperçu client</p>
+          <div class="w-full max-w-xs rounded-2xl bg-[#0d1418] overflow-hidden shadow-xl border-4 border-[#1e293b]">
+            <div class="bg-[#1f2c34] px-3 py-2 flex items-center gap-2">
+              <div class="h-7 w-7 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px] font-bold">BN</div>
+              <div><p class="text-white text-xs font-semibold">BusinessName</p><p class="text-green-400 text-[9px]">en ligne</p></div>
+            </div>
+            <div class="p-3 space-y-2">
+              <div class="chat-bubble-in border border-white/10 px-3 py-2.5 rounded-xl max-w-[95%]">
+                <p class="text-[10px] font-semibold text-emerald-400 mb-1">BusinessName</p>
+                <p class="text-[11px] text-gray-200 leading-relaxed">Bonjour <strong>Mohamed Alaoui</strong> 👋<br><br>Votre rendez-vous est confirmé :<br><br>📅 <strong>22/04/2026 à 09:00</strong><br>🔧 Prestation : <strong>Maintenance Osmoseur</strong><br>👤 Agent : <strong>Youssef Amrani</strong><br>📞 Contact : <strong>+212 661 23 45 67</strong><br><br>Merci de confirmer votre présence :</p>
+                <p class="text-[9px] text-gray-500 text-right mt-1">09:00</p>
+              </div>
+              <button class="w-full rounded-lg border border-emerald-500/30 bg-[#1f2c34] py-2 text-center text-[11px] font-medium text-sky-400">✅ Je confirme ma présence</button>
+              <button class="w-full rounded-lg border border-amber-500/30 bg-[#1f2c34] py-2 text-center text-[11px] font-medium text-sky-400">🔄 Je souhaite reporter mon RDV</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>`;
+  lucide.createIcons();
+}
+
+// ── STEP 2 — Validation ───────────────────────────────────────────────────────
+function renderStep2() {
+  const errCount = importedRows.filter(r => r.errors?.length > 0).length;
+  document.getElementById('step-content').innerHTML = `
+  <div class="max-w-5xl mx-auto space-y-5">
+
+    <!-- Summary bar -->
+    <div class="flex items-center gap-4 rounded-2xl bg-white border border-gray-100 shadow-sm px-5 py-4">
+      <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
+        <i data-lucide="check-circle-2" class="h-5 w-5"></i>
+      </div>
+      <div>
+        <p class="font-semibold text-gray-900">${importedRows.length} rendez-vous importés</p>
+        <p class="text-xs text-gray-500">${errCount > 0 ? `⚠️ ${errCount} ligne${errCount>1?'s':''} avec des données manquantes` : '✅ Toutes les données sont valides'}</p>
+      </div>
+      <div class="ml-auto flex gap-3">
+        <button onclick="goStep(1)" class="flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">
+          <i data-lucide="arrow-left" class="h-4 w-4"></i> Retour
+        </button>
+        <button onclick="proceedToSend()"
+          class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-600 shadow-sm">
+          Configurer l'envoi <i data-lucide="arrow-right" class="h-4 w-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-3 bg-gray-50">
+        <i data-lucide="table-2" class="h-4 w-4 text-gray-500"></i>
+        <span class="text-sm font-semibold text-gray-700">Données importées</span>
+        <span class="ml-auto text-xs text-gray-400">Cliquez sur une cellule pour modifier</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm" id="validation-table">
+          <thead>
+            <tr class="border-b border-gray-100 bg-gray-50/50 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              <th class="w-8 px-4 py-3 text-center">#</th>
+              <th class="px-4 py-3 text-left">Nom client</th>
+              <th class="px-4 py-3 text-left">Téléphone</th>
+              <th class="px-4 py-3 text-left">Adresse</th>
+              <th class="px-4 py-3 text-left">Prestation</th>
+              <th class="px-4 py-3 text-left">Agent</th>
+              <th class="px-4 py-3 text-left">Tél. Agent</th>
+              <th class="px-4 py-3 text-left">Date</th>
+              <th class="px-4 py-3 text-left">Heure</th>
+              <th class="w-12 px-4 py-3"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-50" id="validation-tbody">
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>`;
+
+  renderValidationRows();
+  lucide.createIcons();
+}
+
+function renderValidationRows() {
+  document.getElementById('validation-tbody').innerHTML = importedRows.map((row, idx) => {
+    const hasErr = row.errors?.length > 0;
+    const rowBg = hasErr ? 'bg-red-50/50' : 'hover:bg-gray-50/50';
+    const cell = (field, val) => {
+      const missing = row.errors?.includes(field);
+      return `<td class="px-4 py-3">
+        <div contenteditable="true" spellcheck="false"
+          class="min-w-[80px] rounded-lg px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-sky-400/30 focus:bg-sky-50/50 transition
+                 ${missing ? 'bg-red-100 text-red-700 ring-1 ring-red-300' : 'text-gray-700'}"
+          onblur="updateCell(${row.id},'${field}',this.textContent)">${val || ''}</div>
+      </td>`;
+    };
+    return `
+    <tr class="${rowBg} transition-colors" data-row-id="${row.id}">
+      <td class="px-4 py-3 text-center text-xs text-gray-400 font-medium">${idx+1}</td>
+      ${cell('nom', row.nom)}
+      ${cell('telephone', row.telephone)}
+      <td class="px-4 py-3">
+        <div contenteditable="true" spellcheck="false"
+          class="min-w-[120px] max-w-[200px] rounded-lg px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-sky-400/30 focus:bg-sky-50/50 text-gray-700 truncate"
+          onblur="updateCell(${row.id},'adresse',this.textContent)">${row.adresse || ''}</div>
+      </td>
+      ${cell('prestation', row.prestation)}
+      ${cell('agent', row.agent)}
+      ${cell('telAgent', row.telAgent)}
+      ${cell('date', row.date)}
+      ${cell('heure', row.heure)}
+      <td class="px-4 py-3">
+        <button onclick="deleteRow(${row.id})" class="text-gray-300 hover:text-red-500 transition-colors">
+          <i data-lucide="trash-2" class="h-4 w-4"></i>
+        </button>
+      </td>
+    </tr>`;
+  }).join('');
+  lucide.createIcons();
+}
+
+function updateCell(rowId, field, value) {
+  const row = importedRows.find(r => r.id === rowId);
+  if (row) {
+    row[field] = value.trim();
+    // Revalidate
+    row.errors = [];
+    ['nom','telephone','prestation','agent','date','heure'].forEach(f => { if (!row[f]) row.errors.push(f); });
+  }
+}
+
+function deleteRow(rowId) {
+  importedRows = importedRows.filter(r => r.id !== rowId);
+  renderValidationRows();
+  // Update count
+  const s = document.querySelector('#step-content .font-semibold');
+  if (s) s.textContent = `${importedRows.length} rendez-vous importés`;
+}
+
+function proceedToSend() {
+  const errRows = importedRows.filter(r => r.errors?.length > 0);
+  if (errRows.length > 0) {
+    if (!confirm(`${errRows.length} ligne(s) ont des données manquantes. Continuer quand même ?`)) return;
+  }
+  currentStep = 3;
+  renderStepIndicator();
+  renderStep();
+}
+
+// ── STEP 3 — Choose Template + Send & Track ────────────────────────────────────
+function renderStep3() {
+  const allSent   = importedRows.every(r => r.status !== 'pending');
+  const confirmed = importedRows.filter(r => r.status === 'confirmed').length;
+  const reschedule= importedRows.filter(r => r.status === 'reschedule').length;
+  const sent      = importedRows.filter(r => r.status === 'sent').length;
+  const pending   = importedRows.filter(r => r.status === 'pending').length;
+
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]');
+  const confirmTemplates = templates.filter(t => t.category === 'confirmation' || !t.category);
+  const selectedTpl = templates.find(t => t.id === selectedTemplateId);
+
+  // Build the preview with first row data
+  const previewText = selectedTpl && importedRows.length > 0
+    ? buildMessage(importedRows[0], selectedTpl)
+    : null;
+
+  document.getElementById('step-content').innerHTML = `
+  <div class="max-w-5xl mx-auto space-y-5">
+
+    <!-- Template selection (required) -->
+    <div class="rounded-2xl bg-white border ${selectedTpl ? 'border-emerald-200' : 'border-amber-200'} shadow-sm overflow-hidden">
+      <div class="flex items-center gap-3 px-5 py-4 border-b ${selectedTpl ? 'border-emerald-100 bg-emerald-50' : 'border-amber-100 bg-amber-50'}">
+        <i data-lucide="message-circle" class="h-5 w-5 ${selectedTpl ? 'text-emerald-600' : 'text-amber-500'} shrink-0"></i>
+        <div>
+          <p class="text-sm font-semibold ${selectedTpl ? 'text-emerald-800' : 'text-amber-800'}">
+            ${selectedTpl ? 'Template sélectionné — aperçu ci-dessous' : '1. Choisissez le template du message à envoyer'}
+          </p>
+          <p class="text-xs ${selectedTpl ? 'text-emerald-600' : 'text-amber-600'} mt-0.5">
+            ${selectedTpl ? `"${selectedTpl.name}" · Les variables {{Nom}}, {{Date}}, etc. seront remplacées pour chaque client` : 'Le template sera personnalisé automatiquement pour chaque client'}
+          </p>
+        </div>
+        ${selectedTpl ? `<span class="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full"><i data-lucide="check" class="h-3 w-3"></i>Prêt</span>` : ''}
+      </div>
+
+      <div class="p-5 grid md:grid-cols-2 gap-5">
+        <!-- Left: selector -->
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1.5">Template de confirmation</label>
+            <select id="template-select" onchange="onTemplateChange(this.value)"
+              class="w-full border ${selectedTpl ? 'border-emerald-300' : 'border-gray-200'} rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200 bg-white">
+              <option value="">— Choisir un template —</option>
+              ${confirmTemplates.map(t => `<option value="${t.id}" ${t.id === selectedTemplateId ? 'selected' : ''}>${t.name}</option>`).join('')}
+              ${templates.filter(t => t.category && t.category !== 'confirmation').map(t => `<option value="${t.id}" ${t.id === selectedTemplateId ? 'selected' : ''}>${t.name} (${t.category})</option>`).join('')}
+            </select>
+          </div>
+          ${confirmTemplates.length === 0 ? `
+          <div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5 flex items-center gap-2">
+            <i data-lucide="alert-triangle" class="h-4 w-4 text-amber-500 shrink-0"></i>
+            <p class="text-xs text-amber-700">Aucun template de confirmation trouvé.</p>
+          </div>` : ''}
+          <a href="templates.html" target="_blank"
+            class="flex items-center gap-2 text-xs text-sky-600 hover:text-sky-800 font-medium">
+            <i data-lucide="external-link" class="h-3.5 w-3.5"></i>
+            Créer ou gérer les templates
+          </a>
+          ${selectedTpl ? `
+          <div class="rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 space-y-1.5">
+            <p class="text-xs font-semibold text-gray-600">Boutons de réponse client</p>
+            ${(selectedTpl.buttons || []).map((b, i) => `
+            <div class="flex items-center gap-2">
+              <span class="flex h-4 w-4 items-center justify-center rounded-full bg-gray-200 text-[9px] font-bold text-gray-500">${i+1}</span>
+              <span class="text-xs text-gray-700">${b.label || b}</span>
+              <span class="ml-auto text-[10px] text-gray-400">${b.action || ''}</span>
+            </div>`).join('')}
+            ${(!selectedTpl.buttons || selectedTpl.buttons.length === 0) ? `
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-gray-400 italic">Template sans boutons (message simple)</span>
+            </div>` : ''}
+          </div>` : ''}
+        </div>
+
+        <!-- Right: phone preview -->
+        <div class="flex flex-col items-center">
+          <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 self-start">Aperçu sur téléphone</p>
+          <div class="w-full max-w-[260px] rounded-2xl bg-[#0d1418] overflow-hidden shadow-xl border-4 border-[#1e293b]">
+            <div class="bg-[#1f2c34] px-3 py-2 flex items-center gap-2">
+              <div class="h-7 w-7 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px] font-bold">BN</div>
+              <div><p class="text-white text-xs font-semibold">BusinessName</p><p class="text-green-400 text-[9px]">en ligne</p></div>
+            </div>
+            <div class="p-3 space-y-2" id="phone-preview-area">
+              ${previewText ? `
+              <div class="bg-[#1f2c34] rounded-xl px-3 py-2.5 max-w-[95%]">
+                <p class="text-[10px] leading-relaxed text-gray-200 whitespace-pre-wrap">${escapeHtml(previewText)}</p>
+                <p class="text-[9px] text-gray-500 text-right mt-1">maintenant</p>
+              </div>
+              ${(selectedTpl.buttons || []).map(b => `
+              <button class="w-full rounded-lg border border-sky-500/30 bg-[#1f2c34] py-1.5 text-center text-[10px] font-medium text-sky-400">${b.label || b}</button>`).join('')}
+              ` : `
+              <div class="flex flex-col items-center justify-center py-6 text-gray-600">
+                <i data-lucide="message-circle" class="h-8 w-8 text-gray-700 mb-2"></i>
+                <p class="text-[10px] text-center">Sélectionnez un template<br>pour voir l'aperçu</p>
+              </div>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats row -->
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      ${[
+        { label:'Total',       val: importedRows.length, bg:'bg-gray-50',    text:'text-gray-700' },
+        { label:'En attente',  val: pending,             bg:'bg-gray-50',    text:'text-gray-500' },
+        { label:'Envoyés',     val: sent,                bg:'bg-sky-50',     text:'text-sky-700'  },
+        { label:'Confirmés',   val: confirmed,           bg:'bg-emerald-50', text:'text-emerald-700' },
+        { label:'À reporter',  val: reschedule,          bg:'bg-amber-50',   text:'text-amber-700' },
+      ].map(s=>`
+      <div class="rounded-xl border border-gray-100 ${s.bg} px-4 py-3 text-center">
+        <p class="text-2xl font-bold ${s.text}">${s.val}</p>
+        <p class="text-xs text-gray-500 mt-0.5">${s.label}</p>
+      </div>`).join('')}
+    </div>
+
+    <!-- Actions bar -->
+    <div class="flex items-center gap-3 rounded-2xl bg-white border border-gray-100 shadow-sm px-5 py-4">
+      <div class="flex-1">
+        ${pending > 0
+          ? `<p class="font-semibold text-gray-900">${pending} message${pending>1?'s':''} en attente d'envoi</p>
+             <p class="text-xs text-gray-500 mt-0.5">Les clients recevront la confirmation sur WhatsApp</p>`
+          : `<p class="font-semibold text-emerald-700">✅ Tous les messages ont été envoyés</p>
+             <p class="text-xs text-gray-500 mt-0.5">Utilisez les boutons par ligne pour simuler les réponses clients</p>`}
+      </div>
+      <button onclick="goStep(2)" class="flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">
+        <i data-lucide="arrow-left" class="h-4 w-4"></i> Retour
+      </button>
+      ${pending > 0 ? `
+      <button onclick="sendAll()" ${!selectedTpl ? 'disabled title="Choisissez un template d\'abord"' : ''}
+        class="flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors
+          ${selectedTpl ? 'bg-emerald-500 hover:bg-emerald-600 cursor-pointer' : 'bg-gray-300 cursor-not-allowed'}">
+        <i data-lucide="send" class="h-4 w-4"></i>
+        Envoyer ${pending} message${pending>1?'s':''} WhatsApp
+      </button>` : ''}
+    </div>
+
+    <!-- Per-row status table -->
+    <div class="rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-3 bg-gray-50">
+        <i data-lucide="activity" class="h-4 w-4 text-gray-500"></i>
+        <span class="text-sm font-semibold text-gray-700">Suivi des envois</span>
+        ${!allSent && pending === 0 ? `<span class="ml-auto text-xs text-gray-400">Simulez les réponses clients avec les boutons →</span>` : ''}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-gray-100 bg-gray-50/50 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              <th class="w-8 px-4 py-3 text-center">#</th>
+              <th class="px-4 py-3 text-left">Client</th>
+              <th class="px-4 py-3 text-left">Date & Heure</th>
+              <th class="px-4 py-3 text-left">Prestation</th>
+              <th class="px-4 py-3 text-left">Agent</th>
+              <th class="px-4 py-3 text-left">Statut</th>
+              <th class="px-5 py-3 text-right">Réponse client</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-50" id="send-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>`;
+
+  renderSendRows();
+  lucide.createIcons();
+}
+
+function onTemplateChange(tplId) {
+  selectedTemplateId = tplId || null;
+  // Re-render step 3 to update preview + send button state
+  renderStep3();
+}
+
+function buildMessage(row, tpl) {
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]');
+  const template = tpl || templates.find(t => t.id === selectedTemplateId);
+  const body = template
+    ? template.body
+    : `Bonjour *{{Nom}}* 👋\n\nVotre rendez-vous est confirmé :\n📅 *{{Date}} à {{Heure}}*\n🔧 Prestation : *{{Prestation}}*\n👤 Agent : *{{Agent}}*\n\nMerci de confirmer votre présence :`;
+
+  return body
+    .replace(/{{Nom}}/g,              row.nom         || '—')
+    .replace(/{{Date}}/g,             row.date        || '—')
+    .replace(/{{Heure}}/g,            row.heure       || '—')
+    .replace(/{{Prestation}}/g,       row.prestation  || '—')
+    .replace(/{{Agent}}/g,            row.agent       || '—')
+    .replace(/{{Téléphone Agent}}/g,  row.telAgent    || '—')
+    .replace(/{{Adresse}}/g,          row.adresse     || '—');
+}
+
+function renderSendRows() {
+  document.getElementById('send-tbody').innerHTML = importedRows.map((row, idx) => {
+    const st = STATUS[row.status] || STATUS.pending;
+    const sentTimeStr = row.sentAt ? new Date(row.sentAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}) : '';
+
+    const actionBtns = row.status === 'pending' ? `
+      <button onclick="sendOne(${row.id})"
+        class="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600">
+        <i data-lucide="send" class="h-3 w-3"></i> Envoyer
+      </button>`
+    : row.status === 'sent' ? `
+      <span class="text-xs text-gray-400 mr-3">Envoyé ${sentTimeStr}</span>
+      <button onclick="simulateResponse(${row.id},'confirmed')"
+        class="flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-xs text-emerald-700 hover:bg-emerald-100 mr-1" title="Simuler : Confirme">
+        ✅
+      </button>
+      <button onclick="simulateResponse(${row.id},'reschedule')"
+        class="flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-700 hover:bg-amber-100 mr-1" title="Simuler : Reporter">
+        🔄
+      </button>
+      <button onclick="simulateResponse(${row.id},'no_answer')"
+        class="flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1.5 text-xs text-purple-700 hover:bg-purple-100" title="Simuler : Sans réponse">
+        ⏰
+      </button>`
+    : row.status === 'reschedule' ? `
+      <span class="text-xs text-amber-600 font-medium">L'équipe va recontacter ce client</span>`
+    : row.status === 'confirmed' ? `
+      <span class="text-xs text-emerald-600 font-medium flex items-center gap-1"><i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i> Confirmé à ${sentTimeStr}</span>`
+    : row.status === 'no_answer' ? `
+      <span class="text-xs text-purple-600 font-medium">Traité comme confirmé ✓</span>`
+    : '';
+
+    return `
+    <tr class="hover:bg-gray-50/30 transition-colors">
+      <td class="px-4 py-3.5 text-center text-xs text-gray-400">${idx+1}</td>
+      <td class="px-4 py-3.5">
+        <p class="font-medium text-gray-900">${row.nom || '—'}</p>
+        <p class="text-xs text-gray-400">${row.telephone || ''}</p>
+      </td>
+      <td class="px-4 py-3.5">
+        <p class="font-medium text-gray-800">${row.date || '—'}</p>
+        <p class="text-xs text-gray-400">${row.heure || ''}</p>
+      </td>
+      <td class="px-4 py-3.5 text-gray-600 text-xs">${row.prestation || '—'}</td>
+      <td class="px-4 py-3.5">
+        <p class="text-sm text-gray-700">${row.agent || '—'}</p>
+        <p class="text-xs text-gray-400">${row.telAgent || ''}</p>
+      </td>
+      <td class="px-4 py-3.5">
+        <span class="status-badge ${st.badge}">
+          <span class="h-1.5 w-1.5 rounded-full ${st.dot}"></span>
+          ${st.label}
+        </span>
+      </td>
+      <td class="px-5 py-3.5">
+        <div class="flex items-center justify-end gap-1">${actionBtns}</div>
+      </td>
+    </tr>`;
+  }).join('');
+  lucide.createIcons();
+}
+
+function sendAll() {
+  const now = new Date();
+  importedRows.filter(r => r.status === 'pending').forEach(r => { r.status = 'sent'; r.sentAt = now; });
+  Store.save(importedRows);
+  showToast(`${importedRows.length} messages WhatsApp envoyés (simulé)`, 'success');
+  renderStep3();
+}
+
+function sendOne(rowId) {
+  const row = importedRows.find(r => r.id === rowId);
+  if (row) { row.status = 'sent'; row.sentAt = new Date(); }
+  Store.save(importedRows);
+  showToast(`Message envoyé à ${row?.nom} (simulé)`, 'success');
+  renderSendRows();
+}
+
+function simulateResponse(rowId, response) {
+  const row = importedRows.find(r => r.id === rowId);
+  if (!row) return;
+  row.status = response;
+  row.respondedAt = new Date().toISOString();
+  Store.save(importedRows);
+
+  const msgs = {
+    confirmed:  `${row.nom} a confirmé → RDV ajouté au planning ✅`,
+    reschedule: `${row.nom} souhaite reporter → ajouté à la table "À contacter" 🔄`,
+    no_answer:  `${row.nom} sans réponse → traité comme confirmé, ajouté au planning ⏰`
+  };
+  showToast(msgs[response] || '', response === 'confirmed' ? 'success' : 'info');
+  renderSendRows();
+  renderStep3();
+}
+
+// ── File upload handlers ───────────────────────────────────────────────────────
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    importedRows = parseCSV(e.target.result);
+    if (importedRows.length === 0) { showToast('Aucune donnée trouvée dans le fichier. Vérifiez le format.', 'error'); return; }
+    showToast(`${importedRows.length} rendez-vous importés avec succès`, 'success');
+    currentStep = 2; renderStepIndicator(); renderStep();
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('border-sky-400','bg-sky-50/50');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+}
+
+function escapeHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+renderStepIndicator();
+renderStep();
+</script>
+</body>
+</html>

@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leads — CRM Osmosis</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="data.js"></script>
+  <script src="store.js"></script>
+  <script src="sidebar.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 antialiased">
+
+<div class="flex h-screen overflow-hidden">
+  <!-- Sidebar -->
+  <div id="sidebar-container"></div>
+
+  <!-- Main -->
+  <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
+
+    <!-- Top bar -->
+    <header class="h-16 shrink-0 bg-white border-b border-gray-200 flex items-center gap-4 px-4 lg:px-6">
+      <button id="hamburger-btn" class="lg:hidden text-gray-500 hover:text-gray-700">
+        <i data-lucide="menu" class="h-5 w-5"></i>
+      </button>
+      <div class="flex items-center gap-2">
+        <i data-lucide="flame" class="h-5 w-5 text-orange-500"></i>
+        <h1 class="text-lg font-semibold text-gray-900">Leads</h1>
+        <span id="total-badge" class="ml-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-orange-500 text-white text-[10px] font-bold px-1.5">0</span>
+      </div>
+      <div class="ml-auto flex items-center gap-2">
+        <button onclick="openAddLeadModal()"
+          class="flex items-center gap-2 rounded-lg bg-orange-500 px-3 py-2 text-sm font-medium text-white hover:bg-orange-600 transition-colors">
+          <i data-lucide="plus" class="h-4 w-4"></i>
+          <span class="hidden sm:inline">Ajouter lead</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Body: split panel -->
+    <div class="flex flex-1 min-h-0 overflow-hidden">
+
+      <!-- LEFT PANEL — Lead list -->
+      <div class="w-full lg:w-[360px] xl:w-[420px] shrink-0 flex flex-col border-r border-gray-200 bg-white overflow-hidden" id="left-panel">
+
+        <!-- Filters -->
+        <div class="p-3 border-b border-gray-100 space-y-2">
+          <!-- Search -->
+          <div class="relative">
+            <i data-lucide="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none"></i>
+            <input id="search-input" type="text" placeholder="Rechercher un lead…" oninput="renderLeads()"
+              class="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-200 bg-gray-50" />
+          </div>
+          <!-- Filter row -->
+          <div class="flex gap-2 flex-wrap">
+            <select id="filter-type" onchange="renderLeads()"
+              class="text-xs border border-gray-200 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-orange-200 text-gray-700">
+              <option value="">Toutes interventions</option>
+              <option value="Changement de filtre">Changement de filtre</option>
+              <option value="Régénération du sel">Régénération du sel</option>
+              <option value="Changement de cartouche">Changement de cartouche</option>
+              <option value="Installation">Installation</option>
+              <option value="Réparation">Réparation</option>
+              <option value="Autre">Autre</option>
+            </select>
+            <select id="filter-city" onchange="renderLeads()"
+              class="text-xs border border-gray-200 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-orange-200 text-gray-700">
+              <option value="">Toutes villes</option>
+              <option value="Casablanca">Casablanca</option>
+              <option value="Rabat">Rabat</option>
+            </select>
+            <select id="filter-status" onchange="renderLeads()"
+              class="text-xs border border-gray-200 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-orange-200 text-gray-700">
+              <option value="">Tous statuts</option>
+              <option value="nouveau">Nouveau</option>
+              <option value="en_cours">En cours</option>
+              <option value="rdv_planifie">RDV planifié</option>
+              <option value="ferme">Fermé</option>
+              <option value="decline">Décliné</option>
+            </select>
+          </div>
+          <!-- Source pills -->
+          <div class="flex gap-1.5 flex-wrap">
+            <button onclick="setSourceFilter('all')" id="src-all" class="source-pill active px-2.5 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-700 border border-orange-200">Tous</button>
+            <button onclick="setSourceFilter('whatsapp')" id="src-whatsapp" class="source-pill px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200">
+              <i data-lucide="message-circle" class="inline h-3 w-3 mr-0.5"></i>WhatsApp
+            </button>
+            <button onclick="setSourceFilter('import')" id="src-import" class="source-pill px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200">
+              <i data-lucide="upload" class="inline h-3 w-3 mr-0.5"></i>Import
+            </button>
+            <button onclick="setSourceFilter('manuel')" id="src-manuel" class="source-pill px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200">
+              <i data-lucide="user-plus" class="inline h-3 w-3 mr-0.5"></i>Manuel
+            </button>
+          </div>
+        </div>
+
+        <!-- Stats mini bar -->
+        <div class="flex divide-x divide-gray-100 border-b border-gray-100 bg-gray-50">
+          <div class="flex-1 text-center py-2">
+            <div id="stat-nouveau" class="text-base font-bold text-orange-600">0</div>
+            <div class="text-[10px] text-gray-500">Nouveau</div>
+          </div>
+          <div class="flex-1 text-center py-2">
+            <div id="stat-encours" class="text-base font-bold text-sky-600">0</div>
+            <div class="text-[10px] text-gray-500">En cours</div>
+          </div>
+          <div class="flex-1 text-center py-2">
+            <div id="stat-rdv" class="text-base font-bold text-emerald-600">0</div>
+            <div class="text-[10px] text-gray-500">RDV planifié</div>
+          </div>
+          <div class="flex-1 text-center py-2">
+            <div id="stat-ferme" class="text-base font-bold text-gray-500">0</div>
+            <div class="text-[10px] text-gray-500">Fermé</div>
+          </div>
+        </div>
+
+        <!-- Lead list -->
+        <div id="lead-list" class="flex-1 overflow-y-auto divide-y divide-gray-100"></div>
+      </div>
+
+      <!-- RIGHT PANEL — Detail -->
+      <div class="hidden lg:flex flex-1 flex-col overflow-hidden" id="right-panel">
+        <!-- Empty state -->
+        <div id="detail-empty" class="flex flex-1 items-center justify-center flex-col gap-3 text-gray-400">
+          <i data-lucide="flame" class="h-12 w-12 text-gray-200"></i>
+          <p class="text-sm font-medium">Sélectionnez un lead</p>
+          <p class="text-xs text-gray-300">Cliquez sur un lead pour voir son détail</p>
+        </div>
+        <!-- Detail content -->
+        <div id="detail-content" class="hidden flex-1 overflow-y-auto"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ── ADD LEAD MODAL ── -->
+<div id="add-lead-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-900">Nouveau lead</h3>
+      <button onclick="closeModal('add-lead-modal')" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Client existant</label>
+        <select id="new-lead-customer" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200">
+          <option value="">— Sélectionner un client —</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Type d'intervention</label>
+        <select id="new-lead-type" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200">
+          <option value="Changement de filtre">Changement de filtre</option>
+          <option value="Régénération du sel">Régénération du sel</option>
+          <option value="Changement de cartouche">Changement de cartouche</option>
+          <option value="Installation">Installation</option>
+          <option value="Réparation">Réparation</option>
+          <option value="Autre">Autre</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Note initiale</label>
+        <textarea id="new-lead-note" rows="2" placeholder="Contexte, machine concernée…"
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none"></textarea>
+      </div>
+    </div>
+    <div class="flex justify-end gap-3 px-5 py-4 border-t border-gray-100">
+      <button onclick="closeModal('add-lead-modal')" class="px-4 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">Annuler</button>
+      <button onclick="saveNewLead()" class="px-4 py-2 text-sm rounded-lg bg-orange-500 text-white font-medium hover:bg-orange-600">Créer le lead</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── SEND WA MODAL ── -->
+<div id="wa-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-900">Envoyer un message WhatsApp</h3>
+      <button onclick="closeModal('wa-modal')" class="text-gray-400 hover:text-gray-600">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="block text-xs font-medium text-gray-700 mb-1">Choisir un template</label>
+        <select id="wa-template-select" onchange="previewWATemplate()" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-200">
+          <option value="">— Choisir un template —</option>
+        </select>
+      </div>
+      <div id="wa-preview-container" class="hidden">
+        <label class="block text-xs font-medium text-gray-700 mb-1">Aperçu</label>
+        <div class="bg-[#e9f5e3] rounded-xl p-3 text-sm text-gray-800 whitespace-pre-wrap leading-relaxed border border-green-200" id="wa-preview-text"></div>
+      </div>
+    </div>
+    <div class="flex justify-end gap-3 px-5 py-4 border-t border-gray-100">
+      <button onclick="closeModal('wa-modal')" class="px-4 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">Annuler</button>
+      <button onclick="confirmSendWA()" class="px-4 py-2 text-sm rounded-lg bg-green-600 text-white font-medium hover:bg-green-700">
+        <i data-lucide="send" class="inline h-3.5 w-3.5 mr-1"></i>Envoyer
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── MOBILE DETAIL MODAL ── -->
+<div id="mobile-detail-modal" class="fixed inset-0 z-40 hidden bg-white overflow-y-auto">
+  <div class="sticky top-0 z-10 bg-white border-b border-gray-200 flex items-center gap-3 px-4 py-3">
+    <button onclick="closeMobileDetail()" class="text-gray-500 hover:text-gray-700">
+      <i data-lucide="arrow-left" class="h-5 w-5"></i>
+    </button>
+    <span class="font-semibold text-gray-900">Détail lead</span>
+  </div>
+  <div id="mobile-detail-content" class="p-4"></div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let sourceFilter = 'all';
+let selectedLeadId = null;
+let currentWACustomerId = null;
+
+// Lead CRM state — stored in localStorage
+const LEADS_KEY = 'crm_leads';
+
+function getLeadsState() {
+  try { return JSON.parse(localStorage.getItem(LEADS_KEY)) || {}; } catch { return {}; }
+}
+function saveLeadsState(state) {
+  localStorage.setItem(LEADS_KEY, JSON.stringify(state));
+}
+
+// ── Build lead list from data sources ──────────────────────────────────────
+function buildLeads() {
+  const state = getLeadsState();
+  const leads = [];
+
+  // Source 1: hot_lead followups
+  DATA.followups
+    .filter(f => f.status === 'hot_lead')
+    .forEach(f => {
+      const key = `wa_${f.id}`;
+      const s = state[key] || {};
+      leads.push({
+        id: key,
+        customerId: f.customerId,
+        action: f.action,
+        source: 'whatsapp',
+        clickedAt: f.clickedAt,
+        crmStatus: s.crmStatus || 'nouveau',
+        callAttempts: s.callAttempts || [],
+        note: s.note || '',
+        outcome: s.outcome || null
+      });
+    });
+
+  // Source 2: import reschedule (store.js)
+  if (typeof Store !== 'undefined') {
+    (Store.getToContact() || []).forEach(r => {
+      const key = `import_${r.id || r.phone}`;
+      const s = state[key] || {};
+      leads.push({
+        id: key,
+        customerId: null,
+        importData: r,
+        action: r.prestation || 'À préciser',
+        source: 'import',
+        clickedAt: r.rescheduleAt || r.importedAt,
+        crmStatus: s.crmStatus || 'nouveau',
+        callAttempts: s.callAttempts || [],
+        note: s.note || '',
+        outcome: s.outcome || null
+      });
+    });
+  }
+
+  // Source 3: manual leads
+  const manual = JSON.parse(localStorage.getItem('crm_manual_leads') || '[]');
+  manual.forEach(m => {
+    const key = `manuel_${m.id}`;
+    const s = state[key] || {};
+    leads.push({
+      id: key,
+      customerId: m.customerId,
+      action: m.action,
+      source: 'manuel',
+      clickedAt: m.createdAt,
+      crmStatus: s.crmStatus || m.crmStatus || 'nouveau',
+      callAttempts: s.callAttempts || [],
+      note: s.note || m.note || '',
+      outcome: s.outcome || null
+    });
+  });
+
+  return leads;
+}
+
+// ── Filters ───────────────────────────────────────────────────────────────
+function setSourceFilter(src) {
+  sourceFilter = src;
+  document.querySelectorAll('.source-pill').forEach(btn => {
+    btn.classList.remove('bg-orange-100','text-orange-700','border-orange-200');
+    btn.classList.add('bg-gray-100','text-gray-600','border-gray-200');
+  });
+  const active = document.getElementById(`src-${src}`);
+  if (active) {
+    active.classList.remove('bg-gray-100','text-gray-600','border-gray-200');
+    active.classList.add('bg-orange-100','text-orange-700','border-orange-200');
+  }
+  renderLeads();
+}
+
+function applyFilters(leads) {
+  const search = document.getElementById('search-input')?.value.toLowerCase() || '';
+  const typeF  = document.getElementById('filter-type')?.value || '';
+  const cityF  = document.getElementById('filter-city')?.value || '';
+  const statF  = document.getElementById('filter-status')?.value || '';
+
+  return leads.filter(l => {
+    const c = l.customerId ? getCustomer(l.customerId) : null;
+    const name = c ? c.name.toLowerCase() : (l.importData?.name || '').toLowerCase();
+    const city = c ? c.city : (l.importData?.city || '');
+
+    if (search && !name.includes(search) && !l.action.toLowerCase().includes(search)) return false;
+    if (typeF && l.action !== typeF) return false;
+    if (cityF && city !== cityF) return false;
+    if (statF && l.crmStatus !== statF) return false;
+    if (sourceFilter !== 'all' && l.source !== sourceFilter) return false;
+    return true;
+  });
+}
+
+// ── Render lead list ──────────────────────────────────────────────────────
+const CRM_STATUS = {
+  nouveau:      { label: 'Nouveau',      color: 'bg-orange-100 text-orange-700',  dot: 'bg-orange-400' },
+  en_cours:     { label: 'En cours',     color: 'bg-sky-100 text-sky-700',        dot: 'bg-sky-400' },
+  rdv_planifie: { label: 'RDV planifié', color: 'bg-emerald-100 text-emerald-700',dot: 'bg-emerald-400' },
+  ferme:        { label: 'Fermé',        color: 'bg-gray-100 text-gray-600',      dot: 'bg-gray-400' },
+  decline:      { label: 'Décliné',      color: 'bg-red-100 text-red-700',        dot: 'bg-red-400' }
+};
+
+const SOURCE_ICON = {
+  whatsapp: '<i data-lucide="message-circle" class="h-3 w-3 text-green-500"></i>',
+  import:   '<i data-lucide="upload" class="h-3 w-3 text-blue-500"></i>',
+  manuel:   '<i data-lucide="user-plus" class="h-3 w-3 text-violet-500"></i>'
+};
+
+function renderLeads() {
+  const all = buildLeads();
+  const filtered = applyFilters(all);
+
+  // Stats
+  document.getElementById('stat-nouveau').textContent  = all.filter(l => l.crmStatus === 'nouveau').length;
+  document.getElementById('stat-encours').textContent  = all.filter(l => l.crmStatus === 'en_cours').length;
+  document.getElementById('stat-rdv').textContent      = all.filter(l => l.crmStatus === 'rdv_planifie').length;
+  document.getElementById('stat-ferme').textContent    = all.filter(l => ['ferme','decline'].includes(l.crmStatus)).length;
+  document.getElementById('total-badge').textContent   = all.filter(l => l.crmStatus === 'nouveau' || l.crmStatus === 'en_cours').length;
+
+  const container = document.getElementById('lead-list');
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="flex flex-col items-center justify-center py-16 text-gray-400 gap-3">
+      <i data-lucide="flame" class="h-8 w-8 text-gray-200"></i>
+      <p class="text-sm">Aucun lead trouvé</p>
+    </div>`;
+    lucide.createIcons({ nodes: [container] });
+    return;
+  }
+
+  container.innerHTML = filtered.map(l => {
+    const c = l.customerId ? getCustomer(l.customerId) : null;
+    const name = c ? c.name : (l.importData?.name || 'Inconnu');
+    const city = c ? c.city : (l.importData?.city || '—');
+    const phone = c ? c.phone : (l.importData?.phone || '—');
+    const st = CRM_STATUS[l.crmStatus] || CRM_STATUS.nouveau;
+    const isSelected = l.id === selectedLeadId;
+    const date = l.clickedAt ? formatDateTime(l.clickedAt) : '—';
+    const attempts = l.callAttempts.length;
+
+    return `
+    <div onclick="selectLead('${l.id}')" data-id="${l.id}"
+      class="lead-card px-4 py-3 cursor-pointer transition-colors hover:bg-orange-50 ${isSelected ? 'bg-orange-50 border-l-4 border-l-orange-500' : 'border-l-4 border-l-transparent'}">
+      <div class="flex items-start gap-3">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${avatarBg(name)} text-xs font-bold text-white">
+          ${initials(name)}
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-semibold text-gray-900 truncate">${name}</span>
+            <span class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${st.color}">${st.label}</span>
+          </div>
+          <div class="text-xs text-gray-500 truncate mt-0.5">${l.action} · ${city}</div>
+          <div class="flex items-center gap-2 mt-1">
+            <span class="flex items-center gap-0.5 text-[10px] text-gray-400">${SOURCE_ICON[l.source] || ''}&nbsp;${l.source === 'whatsapp' ? 'WhatsApp' : l.source === 'import' ? 'Import' : 'Manuel'}</span>
+            <span class="text-[10px] text-gray-300">·</span>
+            <span class="text-[10px] text-gray-400">${date}</span>
+            ${attempts > 0 ? `<span class="text-[10px] text-gray-300">·</span><span class="text-[10px] text-sky-500 font-medium">${attempts} appel${attempts > 1 ? 's' : ''}</span>` : ''}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  lucide.createIcons({ nodes: [container] });
+}
+
+function avatarBg(name) {
+  const colors = ['bg-orange-400','bg-sky-500','bg-violet-500','bg-emerald-500','bg-rose-500','bg-amber-500'];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash += name.charCodeAt(i);
+  return colors[hash % colors.length];
+}
+
+function initials(name) {
+  return name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();
+}
+
+// ── Select & Detail ────────────────────────────────────────────────────────
+function selectLead(id) {
+  selectedLeadId = id;
+
+  // Update selection highlight
+  document.querySelectorAll('.lead-card').forEach(el => {
+    const isThis = el.dataset.id === id;
+    el.classList.toggle('bg-orange-50', isThis);
+    el.classList.toggle('border-l-orange-500', isThis);
+    el.classList.toggle('border-l-transparent', !isThis);
+  });
+
+  const html = buildDetailHTML(id);
+
+  // Desktop
+  const dc = document.getElementById('detail-content');
+  const de = document.getElementById('detail-empty');
+  dc.innerHTML = html;
+  dc.classList.remove('hidden');
+  dc.classList.add('flex', 'flex-col');
+  de.classList.add('hidden');
+  lucide.createIcons({ nodes: [dc] });
+
+  // Mobile
+  const isMobile = window.innerWidth < 1024;
+  if (isMobile) {
+    const mdc = document.getElementById('mobile-detail-content');
+    mdc.innerHTML = html;
+    document.getElementById('mobile-detail-modal').classList.remove('hidden');
+    lucide.createIcons({ nodes: [mdc] });
+  }
+}
+
+function buildDetailHTML(id) {
+  const leads = buildLeads();
+  const lead = leads.find(l => l.id === id);
+  if (!lead) return '';
+
+  const c = lead.customerId ? getCustomer(lead.customerId) : null;
+  const name = c ? c.name : (lead.importData?.name || 'Inconnu');
+  const phone = c ? c.phone : (lead.importData?.phone || '—');
+  const address = c ? c.address : (lead.importData?.address || '—');
+  const city = c ? c.city : (lead.importData?.city || '—');
+  const since = c ? `Client depuis ${formatDate(c.since)}` : 'Prospect import';
+  const st = CRM_STATUS[lead.crmStatus] || CRM_STATUS.nouveau;
+
+  // WA history (only for whatsapp source)
+  const waMessages = lead.source === 'whatsapp' && lead.customerId
+    ? DATA.messages.filter(m => m.customerId === lead.customerId)
+    : [];
+
+  // Machine info
+  const machines = lead.customerId
+    ? DATA.installedMachines.filter(m => m.customerId === lead.customerId)
+    : [];
+
+  // Visit history
+  const visits = lead.customerId
+    ? DATA.visitHistory.filter(v => v.customerId === lead.customerId).slice(0, 3)
+    : [];
+
+  // Call attempts
+  const attempts = lead.callAttempts || [];
+
+  const waHTML = waMessages.length ? `
+    <div class="px-5 py-4">
+      <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Historique WhatsApp</h4>
+      <div class="space-y-2">
+        ${waMessages.map(m => {
+          const isSys = m.from === 'system';
+          const msgText = m.text.replace(/\*([^*]+)\*/g, '<strong>$1</strong>');
+          return `
+          <div class="flex ${isSys ? 'justify-end' : 'justify-start'}">
+            <div class="max-w-[75%] rounded-2xl px-3 py-2 text-xs leading-relaxed shadow-sm
+              ${isSys ? 'bg-[#d9fdd3] text-gray-800 rounded-tr-sm' : 'bg-white text-gray-800 border border-gray-200 rounded-tl-sm'}">
+              ${msgText}
+              ${m.action === 'rdv' ? '<div class="mt-1.5 rounded-lg bg-green-600 text-white text-[11px] text-center py-1 font-medium">📅 Je veux prendre rendez-vous</div>' : ''}
+              ${m.action === 'confirm' ? '<div class="mt-1.5 rounded-lg bg-green-600 text-white text-[11px] text-center py-1 font-medium">✅ Je confirme</div>' : ''}
+              ${m.action === 'done' ? '<div class="mt-1.5 rounded-lg bg-gray-500 text-white text-[11px] text-center py-1 font-medium">✔️ Déjà fait / Pas besoin</div>' : ''}
+              <div class="text-right text-[10px] text-gray-400 mt-0.5">${formatDateTime(m.date)}</div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+
+  const machinesHTML = machines.length ? `
+    <div class="px-5 py-4 border-t border-gray-100">
+      <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Machines installées</h4>
+      <div class="space-y-2">
+        ${machines.map(m => {
+          const mt = getMachineType(m.machineTypeId);
+          return `
+          <div class="flex items-center gap-3 rounded-lg bg-gray-50 px-3 py-2.5">
+            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-100">
+              <i data-lucide="${mt?.icon || 'droplets'}" class="h-4 w-4 text-sky-600"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-medium text-gray-900">${m.model}</div>
+              <div class="text-xs text-gray-500">${mt?.name || ''} · Dernier entretien : ${formatDate(m.lastMaintenance)}</div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+
+  const visitsHTML = visits.length ? `
+    <div class="px-5 py-4 border-t border-gray-100">
+      <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Dernières visites</h4>
+      <div class="space-y-2">
+        ${visits.map(v => {
+          const tech = getTechnician(v.techId);
+          return `
+          <div class="rounded-lg border border-gray-100 px-3 py-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-gray-700">${v.type}</span>
+              <span class="text-xs text-gray-400">${formatDate(v.date)}</span>
+            </div>
+            <div class="text-xs text-gray-500 mt-0.5">par ${tech?.name || '—'}</div>
+            ${v.parts.length ? `<div class="text-xs text-sky-600 mt-1">${v.parts.join(' · ')}</div>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+
+  const attemptsHTML = `
+    <div class="px-5 py-4 border-t border-gray-100">
+      <div class="flex items-center justify-between mb-3">
+        <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Suivi appels</h4>
+        <button onclick="addCallAttempt('${id}')"
+          class="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 font-medium">
+          <i data-lucide="plus" class="h-3.5 w-3.5"></i>Ajouter appel
+        </button>
+      </div>
+      ${attempts.length === 0 ? `<p class="text-xs text-gray-400 italic">Aucun appel enregistré</p>` : `
+      <div class="space-y-2">
+        ${attempts.map((a, i) => `
+          <div class="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2">
+            <div class="flex h-6 w-6 items-center justify-center rounded-full ${a.outcome === 'joint' ? 'bg-emerald-100' : a.outcome === 'pas_repondu' ? 'bg-amber-100' : 'bg-gray-100'} text-[10px] font-bold ${a.outcome === 'joint' ? 'text-emerald-600' : a.outcome === 'pas_repondu' ? 'text-amber-600' : 'text-gray-500'}">${i+1}</div>
+            <div class="flex-1">
+              <div class="text-xs font-medium text-gray-700">${outcomeLabel(a.outcome)}</div>
+              <div class="text-[10px] text-gray-400">${formatDateTime(a.date)}</div>
+              ${a.note ? `<div class="text-xs text-gray-500 mt-0.5">${a.note}</div>` : ''}
+            </div>
+          </div>`).join('')}
+      </div>`}
+      <div class="mt-3">
+        <textarea id="note-${id}" placeholder="Note interne…" rows="2"
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none">${lead.note || ''}</textarea>
+        <button onclick="saveNote('${id}')" class="mt-1 text-xs text-sky-600 hover:underline">Sauvegarder la note</button>
+      </div>
+    </div>`;
+
+  return `
+  <div class="flex-1 overflow-y-auto">
+    <!-- Header card -->
+    <div class="bg-gradient-to-br from-orange-50 to-white px-5 pt-5 pb-4 border-b border-gray-100">
+      <div class="flex items-start gap-4">
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${avatarBg(name)} text-white font-bold text-base">
+          ${initials(name)}
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-base font-bold text-gray-900">${name}</h2>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${st.color}">${st.label}</span>
+          </div>
+          <div class="text-sm text-gray-500 mt-0.5">${phone}</div>
+          <div class="text-xs text-gray-400 mt-0.5">${address}</div>
+          <div class="text-xs text-gray-400">${since}</div>
+        </div>
+      </div>
+
+      <!-- Action buttons -->
+      <div class="flex gap-2 mt-4 flex-wrap">
+        <a href="tel:${phone.replace(/\s/g,'')}"
+          class="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-700">
+          <i data-lucide="phone" class="h-3.5 w-3.5"></i>Appeler
+        </a>
+        <button onclick="openWAModal('${id}')"
+          class="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-xs font-medium text-white hover:bg-green-700">
+          <i data-lucide="message-circle" class="h-3.5 w-3.5"></i>WhatsApp
+        </button>
+        <button onclick="scheduleRDV('${id}')"
+          class="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-xs font-medium text-white hover:bg-violet-700">
+          <i data-lucide="calendar-plus" class="h-3.5 w-3.5"></i>Planifier RDV
+        </button>
+      </div>
+
+      <!-- CRM Status change -->
+      <div class="mt-3 flex items-center gap-2 flex-wrap">
+        <span class="text-xs text-gray-500 font-medium">Statut CRM :</span>
+        ${Object.entries(CRM_STATUS).map(([key, val]) => `
+          <button onclick="setCRMStatus('${id}', '${key}')"
+            class="px-2 py-0.5 rounded-full text-xs font-medium border transition-colors
+              ${lead.crmStatus === key ? val.color + ' border-current' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'}">
+            ${val.label}
+          </button>`).join('')}
+      </div>
+    </div>
+
+    <!-- Lead info row -->
+    <div class="px-5 py-3 bg-orange-50 border-b border-orange-100 flex items-center gap-3">
+      <i data-lucide="wrench" class="h-4 w-4 text-orange-500 shrink-0"></i>
+      <div>
+        <div class="text-xs font-semibold text-gray-700">Intervention demandée</div>
+        <div class="text-sm text-gray-900">${lead.action}</div>
+      </div>
+      <div class="ml-auto text-right">
+        <div class="text-[10px] text-gray-400">Source</div>
+        <div class="flex items-center gap-1 text-xs text-gray-600">
+          ${SOURCE_ICON[lead.source] || ''}&nbsp;${lead.source === 'whatsapp' ? 'WhatsApp' : lead.source === 'import' ? 'Import CSV' : 'Manuel'}
+        </div>
+      </div>
+    </div>
+
+    ${waHTML}
+    ${machinesHTML}
+    ${visitsHTML}
+    ${attemptsHTML}
+  </div>`;
+}
+
+function outcomeLabel(o) {
+  const map = { joint: 'Joint — a répondu', pas_repondu: 'Pas de réponse', rappel: 'Rappel demandé', refuse: 'A refusé', rdv_pris: 'RDV pris' };
+  return map[o] || o || '—';
+}
+
+// ── CRM Actions ───────────────────────────────────────────────────────────
+function setCRMStatus(leadId, status) {
+  const state = getLeadsState();
+  if (!state[leadId]) state[leadId] = {};
+  state[leadId].crmStatus = status;
+  saveLeadsState(state);
+  renderLeads();
+  if (selectedLeadId === leadId) selectLead(leadId);
+  showToast(`Statut mis à jour : ${CRM_STATUS[status]?.label}`, 'success');
+}
+
+function addCallAttempt(leadId) {
+  // Show inline call outcome picker
+  const state = getLeadsState();
+  if (!state[leadId]) state[leadId] = {};
+  if (!state[leadId].callAttempts) state[leadId].callAttempts = [];
+
+  const outcome = prompt('Résultat de l\'appel ?\n1 - Joint (a répondu)\n2 - Pas de réponse\n3 - Rappel demandé\n4 - A refusé\n5 - RDV pris\n\nEntrez le numéro :');
+  const map = { '1': 'joint', '2': 'pas_repondu', '3': 'rappel', '4': 'refuse', '5': 'rdv_pris' };
+  const mapped = map[outcome?.trim()];
+  if (!mapped) return;
+
+  state[leadId].callAttempts.push({
+    date: new Date().toISOString(),
+    outcome: mapped,
+    note: ''
+  });
+
+  // Auto-update CRM status
+  if (mapped === 'rdv_pris') state[leadId].crmStatus = 'rdv_planifie';
+  if (mapped === 'refuse') state[leadId].crmStatus = 'decline';
+  if (mapped === 'joint') state[leadId].crmStatus = 'en_cours';
+
+  saveLeadsState(state);
+  renderLeads();
+  selectLead(leadId);
+  showToast('Appel enregistré', 'success');
+}
+
+function saveNote(leadId) {
+  const ta = document.getElementById(`note-${leadId}`);
+  if (!ta) return;
+  const state = getLeadsState();
+  if (!state[leadId]) state[leadId] = {};
+  state[leadId].note = ta.value;
+  saveLeadsState(state);
+  showToast('Note sauvegardée', 'success');
+}
+
+function scheduleRDV(leadId) {
+  window.location.href = 'planning.html';
+}
+
+// ── WA Modal ──────────────────────────────────────────────────────────────
+function openWAModal(leadId) {
+  currentWACustomerId = leadId;
+  const leads = buildLeads();
+  const lead = leads.find(l => l.id === leadId);
+  const c = lead?.customerId ? getCustomer(lead.customerId) : null;
+
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]')
+    .filter(t => t.category === 'confirmation' || t.category === 'relance' || t.category === 'maintenance');
+
+  const sel = document.getElementById('wa-template-select');
+  sel.innerHTML = '<option value="">— Choisir un template —</option>' +
+    templates.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+
+  // Store lead context
+  sel.dataset.customerId = lead?.customerId || '';
+  sel.dataset.leadName = c?.name || lead?.importData?.name || '';
+
+  document.getElementById('wa-preview-container').classList.add('hidden');
+  document.getElementById('wa-modal').classList.remove('hidden');
+  document.getElementById('wa-modal').classList.add('flex');
+  lucide.createIcons();
+}
+
+function previewWATemplate() {
+  const sel = document.getElementById('wa-template-select');
+  const tplId = sel.value;
+  if (!tplId) {
+    document.getElementById('wa-preview-container').classList.add('hidden');
+    return;
+  }
+  const templates = JSON.parse(localStorage.getItem('crm_templates') || '[]');
+  const tpl = templates.find(t => t.id === tplId);
+  if (!tpl) return;
+
+  let text = tpl.body;
+  const customerName = sel.dataset.leadName || '(Nom)';
+  text = text.replace(/{{Nom}}/g, customerName)
+             .replace(/{{Date}}/g, '15/04/2026')
+             .replace(/{{Heure}}/g, '10:00')
+             .replace(/{{Prestation}}/g, 'Changement de filtre')
+             .replace(/{{Agent}}/g, 'Youssef Amrani')
+             .replace(/{{Machine}}/g, 'AQUA-PRO 500');
+
+  document.getElementById('wa-preview-text').textContent = text;
+  document.getElementById('wa-preview-container').classList.remove('hidden');
+}
+
+function confirmSendWA() {
+  const tplId = document.getElementById('wa-template-select').value;
+  if (!tplId) { showToast('Choisissez un template', 'error'); return; }
+  closeModal('wa-modal');
+  showToast('Message WhatsApp envoyé', 'success');
+}
+
+// ── Add Manual Lead ────────────────────────────────────────────────────────
+function openAddLeadModal() {
+  const sel = document.getElementById('new-lead-customer');
+  sel.innerHTML = '<option value="">— Sélectionner un client —</option>' +
+    DATA.customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  document.getElementById('add-lead-modal').classList.remove('hidden');
+  document.getElementById('add-lead-modal').classList.add('flex');
+  lucide.createIcons();
+}
+
+function saveNewLead() {
+  const custId = parseInt(document.getElementById('new-lead-customer').value);
+  const action = document.getElementById('new-lead-type').value;
+  const note   = document.getElementById('new-lead-note').value.trim();
+
+  if (!custId) { showToast('Sélectionnez un client', 'error'); return; }
+
+  const manual = JSON.parse(localStorage.getItem('crm_manual_leads') || '[]');
+  const id = Date.now();
+  manual.push({ id, customerId: custId, action, note, createdAt: new Date().toISOString(), crmStatus: 'nouveau' });
+  localStorage.setItem('crm_manual_leads', JSON.stringify(manual));
+
+  closeModal('add-lead-modal');
+  renderLeads();
+  showToast('Lead créé', 'success');
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function closeModal(id) {
+  const m = document.getElementById(id);
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+
+function closeMobileDetail() {
+  document.getElementById('mobile-detail-modal').classList.add('hidden');
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  initSidebar('leads');
+  renderLeads();
+});
+</script>
+</body>
+</html>
